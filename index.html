@@ -662,6 +662,26 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     s.addEventListener("change",function(){obj[key]=s.value;if(after)after();});
     return H("div",{class:"field"},[H("span",{text:label}),s]);
   }
+  function fNames(label,obj,key,names,after){
+    var i=H("input",{type:"text",placeholder:"Name, bei mehreren mit Komma trennen",autocomplete:"off"});
+    var box=H("div",{class:"chips"});
+    function cur(){return String(obj[key]||"").split(/\s*[,;&]\s*|\s+und\s+/).filter(Boolean);}
+    function draw(){
+      box.textContent="";var c=cur();
+      names.forEach(function(n){
+        var b=H("button",{type:"button",class:"chip"+(c.indexOf(n)>=0?" on":""),text:n});
+        b.addEventListener("click",function(){
+          var l=cur(),k=l.indexOf(n);if(k>=0)l.splice(k,1);else l.push(n);
+          obj[key]=l.join(", ");i.value=obj[key];if(after)after();draw();
+        });
+        box.appendChild(b);
+      });
+    }
+    i.value=obj[key]||"";
+    i.addEventListener("input",function(){obj[key]=i.value;if(after)after();draw();});
+    draw();
+    return H("div",{class:"field"},[H("span",{text:label}),box,i]);
+  }
   function fText(label,obj,key,o,after){
     o=o||{};
     var i=H("input",{type:o.type||"text",placeholder:o.ph||"",autocomplete:"off"});
@@ -747,7 +767,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       fSelect("Ausführung",PE.variante,p,"variante",sollAuto),
       fSelect("Bauteil",PE.bauteil,p,"bauteil",sollAuto),
       fText("Datum",p,"datum",{type:"date"},t),
-      fText("Bearbeiter",p,"bearbeiter",{list:"dlPers",ph:"Name"},t)
+      fNames("Bearbeiter (mehrere möglich)",p,"bearbeiter",personen(),t)
     ]));
 
     /* Arbeitsjournal mit Sprachnotiz */
