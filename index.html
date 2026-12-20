@@ -381,7 +381,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     Object.keys(per).sort().forEach(function(k){var r=el("div",undefined,"row");r.appendChild(el("span",k));r.appendChild(el("span",num.format(per[k])+" h"));ov.appendChild(r);});
     if(!rows.length)ov.appendChild(el("p","Noch kein Aufwand erfasst.","hint"));
     else{var rt=el("div",undefined,"row");rt.style.fontWeight="700";rt.appendChild(el("span","Gesamt"));rt.appendChild(el("span",num.format(tot)+" h"));ov.appendChild(rt);}
-    var pb={};rows.forEach(function(r){if(r.bauteil){var kb=(r.projekt||"")+" · "+r.bauteil;pb[kb]=(pb[kb]||0)+(Number(r.stunden)||0);}});
+    var pb={};rows.forEach(function(r){if(r.bauteil){var kb=[r.projekt,r.bereich,r.bauteil].filter(Boolean).join(" · ");pb[kb]=(pb[kb]||0)+(Number(r.stunden)||0);}});
     var pbk=Object.keys(pb).sort();
     if(pbk.length){var hb=el("h2","Stunden je Bauteil");hb.style.marginTop="14px";ov.appendChild(hb);
       pbk.forEach(function(k){var r=el("div",undefined,"row");r.appendChild(el("span",k));r.appendChild(el("span",num.format(pb[k])+" h"));ov.appendChild(r);});}
