@@ -181,6 +181,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         <p class="hint">Diktieren: das Mikrofon der Tastatur oder, falls sichtbar, den Knopf daneben nutzen. Gesprochene Zeiten wie „zwei Stunden“ werden erkannt.</p></div>
       <div class="field"><span>Datum</span><input type="date" id="sDatum"></div>
       <button type="button" class="big" id="sSave">Aufwand speichern</button>
+      <button type="button" class="ghost" id="sCancel" hidden style="margin-top:8px">Bearbeiten abbrechen</button>
     </div>
     <div class="panel" style="margin-top:14px">
       <h2>Zuletzt erfasst</h2>
@@ -375,7 +376,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     l.appendChild(el("div",[fmtDate(r.datum),r.projekt,r.bereich,r.kategorie,r.bezahltVon?"bezahlt von "+r.bezahltVon:""].filter(Boolean).join(" · "),"s"));
     if(r.haendler&&r.beschreibung)l.appendChild(el("div",r.beschreibung,"s"));
     var a=el("div");
-    var be=el("button","Ändern","link");be.type="button";be.addEventListener("click",function(){startEdit(r);});
+    var be=el("button","Bearbeiten","link");be.type="button";be.addEventListener("click",function(){startEdit(r);});
     var bd=el("button","Löschen","link danger");bd.type="button";bd.addEventListener("click",function(){removeRow("posten",r.id,(r.haendler||r.beschreibung||"Posten")+" "+num.format(Number(r.betrag)||0)+" EUR");});
     a.appendChild(be);a.appendChild(bd);l.appendChild(a);
     it.appendChild(l);
@@ -391,6 +392,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     DATA.posten.filter(function(r){return (!fp||r.projekt===fp)&&(!fb||r.bereich===fb);}).sort(sortDesc).forEach(function(r){all.appendChild(kostenItem(r));sum+=Number(r.betrag)||0;});
     $("sumShown").textContent=num.format(sum);
   }
+  var editStd=null;
+  function endEditStd(){editStd=null;$("sSave").textContent="Aufwand speichern";$("sCancel").hidden=true;}
   function renderStunden(){
     var list=$("stundenList");list.textContent="";
     var rows=DATA.stunden.slice().sort(sortDesc);
@@ -400,7 +403,14 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       l.appendChild(el("div",[fmtDate(r.datum),r.person,r.projekt,r.bereich,r.baunr,r.bauteil].filter(Boolean).join(" · "),"s"));
       var bd=el("button","Löschen","link danger");bd.type="button";
       bd.addEventListener("click",function(){removeRow("stunden",r.id,num.format(Number(r.stunden)||0)+" Stunden "+r.person);});
-      l.appendChild(bd);it.appendChild(l);it.appendChild(el("div",num.format(Number(r.stunden)||0)+" h","r"));list.appendChild(it);
+      var be=el("button","Bearbeiten","link");be.type="button";
+      be.addEventListener("click",function(){
+        editStd=r.id;
+        [["sPerson","person"],["sProjekt","projekt"],["sBereich","bereich"],["sBauteil","bauteil"],["sBaunr","baunr"],["sStunden","stunden"],["sTaetigkeit","taetigkeit"],["sDatum","datum"]].forEach(function(x){$(x[0]).value=(r[x[1]]===undefined||r[x[1]]===null)?"":r[x[1]];});
+        $("sSave").textContent="Änderung speichern";$("sCancel").hidden=false;paintChips();setStatus("Eintrag wird bearbeitet.");
+        location.hash="aufwand";window.scrollTo(0,0);
+      });
+      var ab=el("div");ab.appendChild(be);ab.appendChild(bd);l.appendChild(ab);it.appendChild(l);it.appendChild(el("div",num.format(Number(r.stunden)||0)+" h","r"));list.appendChild(it);
     });
     if(!rows.length)list.appendChild(el("p","Noch kein Aufwand erfasst.","hint"));
     var per={},tot=0;rows.forEach(function(r){var h=Number(r.stunden)||0;tot+=h;var k=r.person||"ohne Name";per[k]=(per[k]||0)+h;});
@@ -608,13 +618,14 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     if(upsert("preise",{id:ex?ex.id:newId(),name:n,einheit:$("mUnit").value,preis:p})){setStatus("Preis gespeichert: "+n+".");editPreis=null;$("mSave").textContent="Preis speichern";$("mName").value="";$("mPreis").value="";renderAll();}
   });
 
+  $("sCancel").addEventListener("click",function(){endEditStd();$("sStunden").value="";$("sTaetigkeit").value="";$("sBauteil").value="";$("sBaunr").value="";setStatus("");paintChips();});
   $("sSave").addEventListener("click",function(){
     var h=parseFloat($("sStunden").value),person=$("sPerson").value.trim(),proj=$("sProjekt").value.trim();
     if(!isFinite(h)||h<=0){setStatus("Bitte Stunden angeben.");return;}
     if(!person||!proj){setStatus("Bitte Person und Projekt angeben.");return;}
-    var data={id:newId(),datum:$("sDatum").value||today(),person:person,projekt:proj,bereich:$("sBereich").value.trim(),bauteil:$("sBauteil").value.trim(),baunr:$("sBaunr").value.trim(),stunden:h,taetigkeit:$("sTaetigkeit").value.trim()};
+    var data={id:editStd||newId(),datum:$("sDatum").value||today(),person:person,projekt:proj,bereich:$("sBereich").value.trim(),bauteil:$("sBauteil").value.trim(),baunr:$("sBaunr").value.trim(),stunden:h,taetigkeit:$("sTaetigkeit").value.trim()};
     pref("person",person);pref("sProjekt",proj);pref("sBereich",data.bereich);
-    if(upsert("stunden",data)){setStatus("Aufwand gespeichert: "+num.format(h)+" Stunden.");$("sStunden").value="";$("sTaetigkeit").value="";$("sBauteil").value="";renderAll();}
+    if(upsert("stunden",data)){setStatus("Aufwand gespeichert: "+num.format(h)+" Stunden.");endEditStd();$("sStunden").value="";$("sTaetigkeit").value="";$("sBauteil").value="";renderAll();}
   });
 
   function startEdit(r){
@@ -816,7 +827,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   var SOLL={"Full DS|Außenflügel":650,"Full DS|Innenflügel":1700,"Full DS|Leitwerk":100,
     "DS light|Außenflügel":550,"DS light|Innenflügel":1400,"DS light|Leitwerk":110};
   function normAll(){var ch=false;DATA.protokolle.forEach(function(p){if(p.baunr===undefined)p.baunr="";var m=/^(#\s*\d+)\s*(.*)$/.exec(p.variante||"");if(m){p.baunr=p.baunr||m[1].replace(/\s+/g,"");p.variante=m[2];ch=true;}});if(ch)save();}
-  var protoId=null,draftLage={},draftAnsatz={},saveTimer=null;
+  var protoId=null,draftLage={},draftAnsatz={},saveTimer=null,editLage=null;
 
   function H(tag,props,kids){
     var e=document.createElement(tag);
@@ -967,12 +978,20 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       txt=String(txt||"").trim();if(!txt)return;
       p.journal.push({id:newId(),t:Date.now(),text:txt});touchP(p);flush();drawJ();setStatus("Notiz gespeichert.");
     }
+    var editJ=null,editA=null;
     function drawJ(){
       jl.textContent="";
       p.journal.slice().sort(function(a,b){return b.t-a.t;}).forEach(function(n){
         var it=H("div",{class:"item"});
+        if(editJ===n.id){
+          var ta=H("textarea",{});ta.value=n.text;
+          it.appendChild(H("div",{class:"l",style:"flex:1"},[ta,H("div",{class:"inline"},[
+            H("button",{type:"button",class:"ghost",text:"Speichern",onclick:function(){var v=ta.value.trim();if(v)n.text=v;editJ=null;touchP(p);flush();drawJ();}}),
+            H("button",{type:"button",class:"ghost",text:"Abbrechen",onclick:function(){editJ=null;drawJ();}})])]));
+          jl.appendChild(it);return;
+        }
         it.appendChild(H("div",{class:"l"},[H("div",{class:"t",text:n.text}),H("div",{class:"s",text:fmtDay(n.t)+" "+fmtTime(n.t)})]));
-        it.appendChild(confirmBtn("Löschen","Sicher?",function(){p.journal=p.journal.filter(function(x){return x.id!==n.id;});touchP(p);flush();drawJ();}));
+        it.appendChild(H("div",{},[H("button",{type:"button",class:"link",text:"Bearbeiten",onclick:function(){editJ=n.id;drawJ();}}),confirmBtn("Löschen","Sicher?",function(){p.journal=p.journal.filter(function(x){return x.id!==n.id;});touchP(p);flush();drawJ();})]));
         jl.appendChild(it);
       });
       if(!p.journal.length)jl.appendChild(H("p",{class:"hint",text:"Noch keine Notiz."}));
@@ -1002,25 +1021,35 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
           H("div",{class:"t",text:"Lage "+l.nr+": "+[l.gewebe,l.faser,l.gramm].filter(Boolean).join(" ")}),
           H("div",{class:"s",text:[l.hersteller,l.ausr,l.gewicht?l.gewicht+" g":"",l.bereich,l.anteil?l.anteil+" %":"",l.flaeche?l.flaeche+" dm²":"",l.bemerkung].filter(Boolean).join(" · ")})
         ]));
-        it.appendChild(confirmBtn("Löschen","Sicher?",function(){
+        var bel=H("button",{type:"button",class:"link",text:"Bearbeiten",onclick:function(){
+          ["gewebe","hersteller","faser","gramm","ausr","gewicht","bereich","flaeche","anteil","bemerkung"].forEach(function(k){draftLage[k]=l[k]||"";});
+          editLage={pid:p.id,lid:l.id};setStatus("Lage "+l.nr+" wird bearbeitet, unten ändern und speichern.");keepScroll(renderProtoView);
+          setTimeout(function(){var e=document.getElementById("lageForm");if(e)e.scrollIntoView();},50);
+        }});
+        it.appendChild(H("div",{},[bel,confirmBtn("Löschen","Sicher?",function(){
           p.lagen=p.lagen.filter(function(x){return x.id!==l.id;});
           p.lagen.forEach(function(x,i){x.nr=i+1;});
           touchP(p);flush();drawL();
-        }));
+        })]));
         ll.appendChild(it);
       });
       if(!p.lagen.length)ll.appendChild(H("p",{class:"hint",text:"Noch keine Lage eingelegt."}));
     }
-    var addLage=H("button",{type:"button",class:"big",text:"Lage hinzufügen",onclick:function(){
+    var editing=editLage&&editLage.pid===p.id?p.lagen.filter(function(x){return x.id===editLage.lid;})[0]:null;
+    var addLage=H("button",{type:"button",class:"big",text:editing?"Änderung speichern":"Lage hinzufügen",onclick:function(){
       var d=draftLage;
       if(!d.gewebe&&!d.faser&&!d.gewicht){setStatus("Bitte Gewebetyp, Faser oder Gewicht angeben.");return;}
+      if(editing){
+        ["gewebe","hersteller","faser","gramm","ausr","gewicht","bereich","flaeche","anteil","bemerkung"].forEach(function(k){editing[k]=d[k]||"";});
+        d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";editLage=null;touchP(p);flush();setStatus("Lage "+editing.nr+" geändert.");keepScroll(renderProtoView);return;
+      }
       p.lagen.push({id:newId(),nr:p.lagen.length+1,gewebe:d.gewebe||"",hersteller:d.hersteller||"",faser:d.faser||"",gramm:d.gramm||"",
         gewicht:d.gewicht||"",ausr:d.ausr||"",bereich:d.bereich||"",flaeche:d.flaeche||"",anteil:d.anteil||"",bemerkung:d.bemerkung||"",zeit:Date.now()});
       d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";touchP(p);flush();setStatus("Lage "+p.lagen.length+" gespeichert.");keepScroll(renderProtoView);
     }});
     root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
       H("h2",{text:"1. Laminat"}),ll,
-      H("h2",{text:"Neue Lage",style:"margin-top:14px"}),
+      H("h2",{id:"lageForm",text:editing?"Lage "+editing.nr+" bearbeiten":"Neue Lage",style:"margin-top:14px"}),
       fSelect("Gewebetyp",PE.gewebe,draftLage,"gewebe"),
       fSelect("Hersteller / Lieferant",PE.hersteller,draftLage,"hersteller"),
       fSelect("Fasermaterial",PE.faser,draftLage,"faser"),
@@ -1031,7 +1060,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       fText("Anteil der Bauteilfläche (%), z. B. 60",draftLage,"anteil",{type:"number",ph:"leer = ü.a. ganz"}),
       fText("oder feste Fläche der Lage (dm²)",draftLage,"flaeche",{type:"number",ph:"optional"}),
       fText("Bemerkung",draftLage,"bemerkung",{ph:"optional"}),
-      addLage
+      addLage,
+      editing?H("button",{type:"button",class:"ghost",style:"margin-top:8px",text:"Bearbeiten abbrechen",onclick:function(){editLage=null;draftLage.gewicht="";draftLage.bemerkung="";draftLage.flaeche="";draftLage.anteil="";keepScroll(renderProtoView);}}):H("span")
     ]));
     drawL();
 
@@ -1047,6 +1077,16 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       al.textContent="";
       p.ansaetze.forEach(function(a,i){
         var it=H("div",{class:"item"}),l=H("div",{class:"l"});
+        if(editA===a.id){
+          var eh=H("input",{type:"number",placeholder:"Harz (g)"}),ek=H("input",{type:"number",placeholder:"Härter (g)"}),et=H("input",{type:"number",placeholder:"Raumtemperatur (°C)"});
+          eh.value=a.harzG;ek.value=a.haerterG;et.value=a.temp;
+          it.appendChild(H("div",{class:"l",style:"flex:1"},[H("div",{class:"t",text:"Ansatz "+(i+1)+": "+a.harz+" + "+a.haerter}),
+            H("div",{class:"field"},[H("span",{text:"Harz (g)"}),eh]),H("div",{class:"field"},[H("span",{text:"Härter (g)"}),ek]),H("div",{class:"field"},[H("span",{text:"Raumtemperatur (°C)"}),et]),
+            H("div",{class:"inline"},[
+              H("button",{type:"button",class:"ghost",text:"Speichern",onclick:function(){a.harzG=nz(eh.value);a.haerterG=nz(ek.value);a.temp=et.value;editA=null;touchP(p);flush();drawA();}}),
+              H("button",{type:"button",class:"ghost",text:"Abbrechen",onclick:function(){editA=null;drawA();}})])]));
+          al.appendChild(it);return;
+        }
         l.appendChild(H("div",{class:"t",text:"Ansatz "+(i+1)+": "+a.harz+" + "+a.haerter}));
         l.appendChild(H("div",{class:"s",text:[a.harzG!==null&&a.harzG!==""?a.harzG+" g Harz":"",a.haerterG!==null&&a.haerterG!==""?a.haerterG+" g Härter":"",a.verh,a.temp?a.temp+" °C":"","Start "+fmtTime(a.start)].filter(Boolean).join(" · ")}));
         if(a.ende)l.appendChild(H("div",{class:"cd",text:"Topfzeit beendet um "+fmtTime(a.ende)+", nach "+Math.max(1,Math.round((a.ende-a.start)/60000))+" min"}));
@@ -1055,7 +1095,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
           l.appendChild(H("button",{type:"button",class:"ghost",style:"margin-top:6px",text:"Topfzeit beenden",onclick:function(){a.ende=Date.now();touchP(p);flush();setStatus("Topfzeit beendet.");drawA();}}));
         }
         it.appendChild(l);
-        it.appendChild(confirmBtn("Löschen","Sicher?",function(){p.ansaetze=p.ansaetze.filter(function(x){return x.id!==a.id;});touchP(p);flush();drawA();}));
+        it.appendChild(H("div",{},[H("button",{type:"button",class:"link",text:"Bearbeiten",onclick:function(){editA=a.id;drawA();}}),confirmBtn("Löschen","Sicher?",function(){p.ansaetze=p.ansaetze.filter(function(x){return x.id!==a.id;});touchP(p);flush();drawA();})]));
         al.appendChild(it);
       });
       if(!p.ansaetze.length)al.appendChild(H("p",{class:"hint",text:"Noch kein Ansatz."}));
