@@ -476,6 +476,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   /* Lagen sind symmetrisch aufgebaut: eine Lage über alles zählt oben und unten, also doppelte Bauteilfläche */
   function lageFlaeche(p,l){
     var v=pnum(l.flaeche);if(v>0)return v;
+    var pc=pnum(l.anteil);
+    if(pc>0){var a1=modelArea(p.projekt,p.bauteil);if(a1!==null)return 2*a1*pc/100;}
     if(/ü\.?\s?a\b|überall|komplett|gesamt/i.test(l.bereich||"")){var a=modelArea(p.projekt,p.bauteil);if(a!==null)return 2*a;}
     return null;
   }
@@ -991,7 +993,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         var it=H("div",{class:"item"});
         it.appendChild(H("div",{class:"l"},[
           H("div",{class:"t",text:"Lage "+l.nr+": "+[l.gewebe,l.faser,l.gramm].filter(Boolean).join(" ")}),
-          H("div",{class:"s",text:[l.hersteller,l.ausr,l.gewicht?l.gewicht+" g":"",l.bereich,l.flaeche?l.flaeche+" dm²":"",l.bemerkung].filter(Boolean).join(" · ")})
+          H("div",{class:"s",text:[l.hersteller,l.ausr,l.gewicht?l.gewicht+" g":"",l.bereich,l.anteil?l.anteil+" %":"",l.flaeche?l.flaeche+" dm²":"",l.bemerkung].filter(Boolean).join(" · ")})
         ]));
         it.appendChild(confirmBtn("Löschen","Sicher?",function(){
           p.lagen=p.lagen.filter(function(x){return x.id!==l.id;});
@@ -1006,8 +1008,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       var d=draftLage;
       if(!d.gewebe&&!d.faser&&!d.gewicht){setStatus("Bitte Gewebetyp, Faser oder Gewicht angeben.");return;}
       p.lagen.push({id:newId(),nr:p.lagen.length+1,gewebe:d.gewebe||"",hersteller:d.hersteller||"",faser:d.faser||"",gramm:d.gramm||"",
-        gewicht:d.gewicht||"",ausr:d.ausr||"",bereich:d.bereich||"",flaeche:d.flaeche||"",bemerkung:d.bemerkung||"",zeit:Date.now()});
-      d.gewicht="";d.bemerkung="";d.flaeche="";touchP(p);flush();setStatus("Lage "+p.lagen.length+" gespeichert.");keepScroll(renderProtoView);
+        gewicht:d.gewicht||"",ausr:d.ausr||"",bereich:d.bereich||"",flaeche:d.flaeche||"",anteil:d.anteil||"",bemerkung:d.bemerkung||"",zeit:Date.now()});
+      d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";touchP(p);flush();setStatus("Lage "+p.lagen.length+" gespeichert.");keepScroll(renderProtoView);
     }});
     root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
       H("h2",{text:"1. Laminat"}),ll,
@@ -1019,7 +1021,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       fSelect("Ausrichtung",PE.ausr,draftLage,"ausr"),
       fText("Gewicht (g)",draftLage,"gewicht",{type:"number",ph:"z. B. 12"}),
       fText("Bereich",draftLage,"bereich",{ph:"ü.a. oder z. B. bis Scharnierlinie"}),
-      fText("Fläche der Lage (dm²), leer = automatisch bei ü.a.",draftLage,"flaeche",{type:"number",ph:"optional"}),
+      fText("Anteil der Bauteilfläche (%), z. B. 60",draftLage,"anteil",{type:"number",ph:"leer = ü.a. ganz"}),
+      fText("oder feste Fläche der Lage (dm²)",draftLage,"flaeche",{type:"number",ph:"optional"}),
       fText("Bemerkung",draftLage,"bemerkung",{ph:"optional"}),
       addLage
     ]));
