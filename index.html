@@ -78,6 +78,15 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--pa
 nav.tabs button{flex:1;min-height:52px;border:none;border-radius:10px;background:none;font-size:14px;color:var(--muted);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 nav.tabs button b{font-size:19px;line-height:1}
 nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);font-weight:700}
+#micBanner{position:fixed;top:0;left:0;right:0;z-index:20;background:var(--warn);color:#fff;text-align:center;font-weight:700;padding:calc(10px + env(safe-area-inset-top)) 10px 10px}
+#toast{position:fixed;left:14px;right:14px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:15;background:var(--ink);color:var(--bg);border-radius:10px;padding:12px 14px;text-align:center}
+#micBanner[hidden],#toast[hidden]{display:none}
+button.talk{width:100%;min-height:84px;font-size:20px;font-weight:700;background:var(--accent);color:var(--accent-ink);border:none;border-radius:14px;cursor:pointer;margin-bottom:6px}
+button.talk.rec{background:var(--warn);color:#fff}
+textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px 12px;width:100%;min-height:90px;margin-bottom:8px}
+.cd{font-variant-numeric:tabular-nums;font-weight:700;margin-top:2px}
+.cd.over{color:var(--warn)}
+button.ghost.danger{color:var(--warn)}
 </style>
 
 <div class="wrap">
@@ -149,6 +158,10 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
     </div>
   </section>
 
+  <section id="tab-protokoll" hidden>
+    <div id="protoRoot"></div>
+  </section>
+
   <section id="tab-uebersicht" hidden>
     <div id="tiles" class="stack"></div>
     <div class="panel" style="margin-top:14px">
@@ -178,9 +191,12 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
   </section>
 </div>
 
+<div id="micBanner" hidden>🎤 Mikrofon an – bitte sprechen</div>
+<div id="toast" hidden></div>
 <nav class="tabs" aria-label="Bereiche">
   <button type="button" data-tab="aufwand"><b>⏱</b>Aufwand</button>
   <button type="button" data-tab="kosten"><b>€</b>Kosten</button>
+  <button type="button" data-tab="protokoll"><b>📝</b>Protokoll</button>
   <button type="button" data-tab="uebersicht"><b>▤</b>Übersicht</button>
 </nav>
 
@@ -188,14 +204,15 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
 (function(){
   "use strict";
   var KEY="modellbau_kosten_v1";
-  var DATA={posten:[],stunden:[],budgets:{}};
+  var DATA={posten:[],stunden:[],budgets:{},protokolle:[]};
   var editId=null;
   var eur=new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
   var num=new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
   var KATEGORIEN=["Material","Elektronik & Antrieb","Werkzeug","Kleber/Farben/Verbrauchsmaterial","Versand","Sonstiges"];
   var HOURS=[0.25,0.5,1,2,4];
   function $(id){return document.getElementById(id);}
-  function setStatus(t){$("status").textContent=t;}
+  var toastT=null;
+  function setStatus(t){$("status").textContent=t;var e=$("toast");if(!e)return;e.textContent=t;e.hidden=!t;clearTimeout(toastT);toastT=setTimeout(function(){e.hidden=true;},3500);}
   function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
   function round2(x){return Math.round(x*100)/100;}
   function slug(s){return String(s).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"projekt";}
@@ -209,7 +226,7 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
 
   /* Speicher: alles liegt in localStorage dieses Browsers. */
   function load(){
-    try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);DATA.posten=d.posten||[];DATA.stunden=d.stunden||[];DATA.budgets=d.budgets||{};}}
+    try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);DATA.posten=d.posten||[];DATA.stunden=d.stunden||[];DATA.budgets=d.budgets||{};DATA.protokolle=d.protokolle||[];}}
     catch(e){setStatus("Gespeicherte Daten konnten nicht gelesen werden.");}
   }
   function save(){
@@ -341,11 +358,12 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
     clearTimeout(pendingTimer);pendingKey=null;setStatus("Gelöscht.");remove(col,id);
   }
 
-  var TABS=["aufwand","kosten","uebersicht"];
+  var TABS=["aufwand","kosten","protokoll","uebersicht"];
   function showTab(name){
     if(TABS.indexOf(name)<0)name="aufwand";
     TABS.forEach(function(t){$("tab-"+t).hidden=(t!==name);});
     document.querySelectorAll("nav.tabs button").forEach(function(b){if(b.dataset.tab===name)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
+    if(name==="protokoll")renderProtoView();
     window.scrollTo(0,0);
   }
   document.querySelectorAll("nav.tabs button").forEach(function(b){b.addEventListener("click",function(){location.hash=b.dataset.tab;});});
@@ -489,13 +507,25 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
       DATA.stunden.forEach(function(r){if(r.projekt===p)h+=Number(r.stunden)||0;});if(h>0)sum.push([p,"Aufwand in Stunden",round2(h)]);
       sum.push([]);
     });
-    var blob=buildXlsx([{name:"Kosten",rows:kosten},{name:"Stunden",rows:std},{name:"Zusammenfassung",rows:sum}]);
+    var pr=[["Datum","Projekt","Variante","Bauteil","Bearbeiter","Soll Gewicht g","Ist Gewicht g","Aufwand h","Auffälligkeiten"]],
+        lg=[["Datum","Projekt","Bauteil","Lage","Gewebetyp","Hersteller / Lieferant","Fasermaterial","Grammatur","Gewicht g","Ausrichtung","Bereich","Bemerkung"]],
+        hz=[["Datum","Projekt","Bauteil","Ansatz","Harz","Härter","Harz g","Härter g","Mischverhältnis","Raumtemperatur °C","Start","Topfzeit min"]],
+        jn=[["Datum","Uhrzeit","Projekt","Bauteil","Notiz"]];
+    DATA.protokolle.slice().sort(function(a,b){return (a.datum||"")<(b.datum||"")?-1:1;}).forEach(function(q){
+      pr.push([q.datum||"",q.projekt||"",q.variante||"",q.bauteil||"",q.bearbeiter||"",nz(q.gewSoll),nz(q.gewIst),nz(q.aufwand),q.auff||""]);
+      q.lagen.forEach(function(l){lg.push([q.datum||"",q.projekt||"",q.bauteil||"",l.nr,l.gewebe||"",l.hersteller||"",l.faser||"",l.gramm||"",nz(l.gewicht),l.ausr||"",l.bereich||"",l.bemerkung||""]);});
+      q.ansaetze.forEach(function(a,i){hz.push([q.datum||"",q.projekt||"",q.bauteil||"",i+1,a.harz||"",a.haerter||"",nz(a.harzG),nz(a.haerterG),a.verh||"",nz(a.temp),fmtTime(a.start),a.min||""]);});
+      q.journal.slice().sort(function(a,b){return a.t-b.t;}).forEach(function(n){jn.push([fmtDay(n.t),fmtTime(n.t),q.projekt||"",q.bauteil||"",n.text]);});
+    });
+    var sheets=[{name:"Kosten",rows:kosten},{name:"Stunden",rows:std},{name:"Zusammenfassung",rows:sum}];
+    if(DATA.protokolle.length)sheets.push({name:"Protokolle",rows:pr},{name:"Laminat",rows:lg},{name:"Harz",rows:hz},{name:"Journal",rows:jn});
+    var blob=buildXlsx(sheets);
     shareOrSave(blob,"Modellbau-Kosten "+today()+".xlsx","Excel-Datei erstellt.");
   });
 
   /* Datensicherung und Abgleich */
   $("backupBtn").addEventListener("click",function(){
-    var blob=new Blob([JSON.stringify({app:"modellbau-kosten",version:1,exportiert:new Date().toISOString(),posten:DATA.posten,stunden:DATA.stunden,budgets:DATA.budgets},null,1)],{type:"application/json"});
+    var blob=new Blob([JSON.stringify({app:"modellbau-kosten",version:1,exportiert:new Date().toISOString(),posten:DATA.posten,stunden:DATA.stunden,budgets:DATA.budgets,protokolle:DATA.protokolle},null,1)],{type:"application/json"});
     shareOrSave(blob,"Modellbau-Datensicherung "+today()+".json","Datensicherung erstellt.");
   });
   $("importBtn").addEventListener("click",function(){$("importFile").click();});
@@ -505,9 +535,9 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
     rd.onload=function(){
       try{
         var d=JSON.parse(rd.result);
-        if(!d||(!Array.isArray(d.posten)&&!Array.isArray(d.stunden)))throw new Error("Keine Datensicherung dieser App.");
+        if(!d||(!Array.isArray(d.posten)&&!Array.isArray(d.stunden)&&!Array.isArray(d.protokolle)))throw new Error("Keine Datensicherung dieser App.");
         var added=0,changed=0;
-        ["posten","stunden"].forEach(function(col){
+        ["posten","stunden","protokolle"].forEach(function(col){
           (d[col]||[]).forEach(function(row){
             if(!row||!row.id)return;
             var i=DATA[col].findIndex(function(r){return r.id===row.id;});
@@ -522,6 +552,302 @@ nav.tabs button[aria-current="page"]{background:var(--chip);color:var(--ink);fon
     };
     rd.readAsText(f);
   });
+
+  /* Bauprotokoll mit Sprachnotiz (Einzelnotiz per Tipp) */
+  var PE={
+    gewebe:["Leinen","Köper","Spread Tow","Gelege","Biaxiales Gelege","Roving","Schlauch","Band"],
+    hersteller:["HM","R&G","HP Textiles","Sonstige"],
+    faser:["GFK","CFK","AFK"],
+    gramm:["49 g","100 g","160 g","200 g"],
+    ausr:["0° unidirektional","45° diagonal","0°/90°"],
+    harz:["Harz L","HP-E28L","HP-E55L","BPR-135 G3","Epoxydharz HT 2"],
+    haerter:["S","L","CL","GL1","GL2","HT1","HT2","HP-Härter","BPH-137GF"],
+    variante:["#1 Full DS","#2 DS light"],
+    bauteil:["Außenflügel","Innenflügel","Leitwerk"]
+  };
+  /* Topfzeit in Minuten und Härteranteil je 100 Teile Harz, nach Herstellerangaben */
+  var HARZ_INFO={"Harz L|S":[15,40],"Harz L|L":[40,40],"Harz L|CL":[60,30],"Harz L|GL1":[30,30],"Harz L|GL2":[210,30],
+    "Epoxydharz HT 2|HT2":[45,48],"HP-E28L|HP-Härter":[28,40],"HP-E55L|HP-Härter":[55,40],"BPR-135 G3|BPH-137GF":[120,45]};
+  var SOLL={"#1 Full DS|Außenflügel":650,"#1 Full DS|Innenflügel":1700,"#1 Full DS|Leitwerk":100,
+    "#2 DS light|Außenflügel":550,"#2 DS light|Innenflügel":1400,"#2 DS light|Leitwerk":110};
+  var protoId=null,draftLage={},draftAnsatz={},saveTimer=null;
+
+  function H(tag,props,kids){
+    var e=document.createElement(tag);
+    Object.keys(props||{}).forEach(function(k){
+      var v=props[k];
+      if(k==="class")e.className=v;
+      else if(k==="text")e.textContent=v;
+      else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),v);
+      else if(v!==undefined&&v!==null)e.setAttribute(k,v);
+    });
+    (kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c);});
+    return e;
+  }
+  function getP(id){return DATA.protokolle.filter(function(p){return p.id===id;})[0];}
+  function touchP(p){p.updated=Date.now();clearTimeout(saveTimer);saveTimer=setTimeout(function(){saveTimer=null;save();},300);}
+  function flush(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null;}save();}
+  document.addEventListener("visibilitychange",function(){if(document.hidden)flush();});
+  window.addEventListener("pagehide",flush);
+  function nz(v){var n=parseFloat(String(v===undefined||v===null?"":v).replace(",","."));return isFinite(n)?n:"";}
+  function r1(x){return Math.round(x*10)/10;}
+  function fmtTime(t){return new Date(t).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});}
+  function fmtDay(t){return new Date(t).toLocaleDateString("de-DE");}
+  function keepScroll(fn){var y=window.scrollY;fn();window.scrollTo(0,y);}
+
+  function fSelect(label,options,obj,key,after){
+    var s=H("select");s.appendChild(H("option",{value:"",text:"– wählen –"}));
+    var cur=obj[key]||"",opts=options.slice();
+    if(cur&&opts.indexOf(cur)<0)opts.push(cur);
+    opts.forEach(function(o){s.appendChild(H("option",{value:o,text:o}));});
+    s.value=cur;
+    s.addEventListener("change",function(){obj[key]=s.value;if(after)after();});
+    return H("div",{class:"field"},[H("span",{text:label}),s]);
+  }
+  function fText(label,obj,key,o,after){
+    o=o||{};
+    var i=H("input",{type:o.type||"text",placeholder:o.ph||"",autocomplete:"off"});
+    if(o.type==="number"){i.setAttribute("inputmode","decimal");i.setAttribute("step","any");}
+    if(o.list)i.setAttribute("list",o.list);
+    i.value=(obj[key]===undefined||obj[key]===null)?"":obj[key];
+    i.addEventListener("input",function(){obj[key]=i.value;if(after)after();});
+    return H("div",{class:"field"},[H("span",{text:label}),i]);
+  }
+  function confirmBtn(label,sure,fn,cls){
+    var b=H("button",{type:"button",class:cls||"link danger",text:label}),t=null;
+    b.addEventListener("click",function(){
+      if(t){clearTimeout(t);t=null;fn();return;}
+      b.textContent=sure;t=setTimeout(function(){t=null;b.textContent=label;},3000);
+    });
+    return b;
+  }
+
+  /* Einzelnotiz: ein Tipp, ein Satz, dann hört das Mikrofon von selbst auf. */
+  function dictateOnce(btn,onInterim,onDone){
+    if(!SR){setStatus("Spracherkennung nicht verfügbar. Nutze das Mikrofon der Tastatur.");return;}
+    if(rec){try{rec.stop();}catch(e){}return;}
+    var r=new SR(),got="",timer=null;
+    rec=r;r.lang="de-DE";r.interimResults=true;r.continuous=false;
+    $("micBanner").hidden=false;if(btn)btn.classList.add("rec");
+    r.onresult=function(e){var t="";for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;got=t.trim();if(onInterim)onInterim(got);};
+    r.onerror=function(e){setStatus("Diktieren nicht möglich ("+(e.error||"Fehler")+"). Nutze das Mikrofon der Tastatur.");};
+    r.onend=function(){clearTimeout(timer);$("micBanner").hidden=true;if(btn)btn.classList.remove("rec");rec=null;if(got)onDone(got);};
+    timer=setTimeout(function(){try{r.stop();}catch(e){}},20000);
+    try{r.start();}catch(err){rec=null;$("micBanner").hidden=true;if(btn)btn.classList.remove("rec");}
+  }
+
+  function renderProtoView(){
+    var root=$("protoRoot");root.textContent="";
+    var p=protoId?getP(protoId):null;
+    if(!p){protoId=null;listView(root);}else editor(root,p);
+  }
+  function newProto(){
+    var p={id:newId(),datum:today(),projekt:pref("projekt")||pref("sProjekt"),variante:"",bauteil:"",bearbeiter:pref("person"),
+      lagen:[],ansaetze:[],journal:[],gewSoll:"",gewIst:"",aufwand:"",auff:"",updated:Date.now()};
+    DATA.protokolle.push(p);save();protoId=p.id;renderProtoView();window.scrollTo(0,0);
+  }
+  function listView(root){
+    root.appendChild(H("div",{class:"panel"},[
+      H("h2",{text:"Bauprotokolle"}),
+      H("button",{type:"button",class:"big",text:"Neues Protokoll",onclick:newProto}),
+      H("p",{class:"hint",text:"Pro Bauteil ein Protokoll: Arbeitsjournal per Sprache, Laminatlagen, Harzansätze mit Topfzeit, Gewicht."})
+    ]));
+    var box=H("div",{class:"panel",style:"margin-top:14px"},[H("h2",{text:"Vorhandene Protokolle"})]);
+    var list=DATA.protokolle.slice().sort(function(a,b){return (b.updated||0)-(a.updated||0);});
+    list.forEach(function(p){
+      var it=H("div",{class:"item"});
+      var l=H("div",{class:"l"},[
+        H("div",{class:"t",text:[p.bauteil||"Bauteil offen",p.variante].filter(Boolean).join(" · ")}),
+        H("div",{class:"s",text:[fmtDate(p.datum),p.projekt,p.lagen.length+" Lagen",p.journal.length+" Notizen"].filter(Boolean).join(" · ")})
+      ]);
+      it.appendChild(l);
+      it.appendChild(H("button",{type:"button",class:"ghost",text:"Öffnen",onclick:function(){protoId=p.id;renderProtoView();window.scrollTo(0,0);}}));
+      box.appendChild(it);
+    });
+    if(!list.length)box.appendChild(H("p",{class:"hint",text:"Noch kein Protokoll."}));
+    root.appendChild(box);
+  }
+
+  function editor(root,p){
+    var title=H("h2",{text:[p.bauteil||"Bauteil",p.variante].filter(Boolean).join(" · ")});
+    root.appendChild(H("button",{type:"button",class:"ghost",text:"← Zur Liste",onclick:function(){flush();protoId=null;renderProtoView();window.scrollTo(0,0);}}));
+
+    /* Kopfdaten */
+    var dlP=H("datalist",{id:"dlProj"},projekte().map(function(v){return H("option",{value:v});}));
+    var dlN=H("datalist",{id:"dlPers"},personen().map(function(v){return H("option",{value:v});}));
+    var t=function(){touchP(p);};
+    var sollAuto=function(){
+      var k=p.variante+"|"+p.bauteil;
+      if(!p.gewSoll&&SOLL[k]){p.gewSoll=SOLL[k];}
+      touchP(p);flush();keepScroll(renderProtoView);
+    };
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      title,dlP,dlN,
+      fText("Projekt",p,"projekt",{list:"dlProj",ph:"Projekt"},t),
+      fSelect("Variante",PE.variante,p,"variante",sollAuto),
+      fSelect("Bauteil",PE.bauteil,p,"bauteil",sollAuto),
+      fText("Datum",p,"datum",{type:"date"},t),
+      fText("Bearbeiter",p,"bearbeiter",{list:"dlPers",ph:"Name"},t)
+    ]));
+
+    /* Arbeitsjournal mit Sprachnotiz */
+    var live=H("p",{class:"hint",text:""});
+    var jl=H("div");
+    var talk=H("button",{type:"button",class:"talk",text:"🎤 Notiz sprechen"});
+    var typed=H("input",{type:"text",placeholder:"Oder Notiz tippen",autocomplete:"off"});
+    function addNote(txt){
+      txt=String(txt||"").trim();if(!txt)return;
+      p.journal.push({id:newId(),t:Date.now(),text:txt});touchP(p);flush();drawJ();setStatus("Notiz gespeichert.");
+    }
+    function drawJ(){
+      jl.textContent="";
+      p.journal.slice().sort(function(a,b){return b.t-a.t;}).forEach(function(n){
+        var it=H("div",{class:"item"});
+        it.appendChild(H("div",{class:"l"},[H("div",{class:"t",text:n.text}),H("div",{class:"s",text:fmtDay(n.t)+" "+fmtTime(n.t)})]));
+        it.appendChild(confirmBtn("Löschen","Sicher?",function(){p.journal=p.journal.filter(function(x){return x.id!==n.id;});touchP(p);flush();drawJ();}));
+        jl.appendChild(it);
+      });
+      if(!p.journal.length)jl.appendChild(H("p",{class:"hint",text:"Noch keine Notiz."}));
+    }
+    if(SR){
+      talk.addEventListener("click",function(){
+        dictateOnce(talk,function(txt){live.textContent="… "+txt;},function(txt){live.textContent="";addNote(txt);});
+      });
+    } else {talk.hidden=true;}
+    var addB=H("button",{type:"button",class:"ghost",text:"Notiz speichern",onclick:function(){addNote(typed.value);typed.value="";}});
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      H("h2",{text:"Arbeitsjournal"}),
+      talk,live,
+      H("p",{class:"hint",text:SR?"Ein Tipp, einen Satz sprechen, dann hört das Mikrofon nach einer Pause von selbst auf und die Notiz wird gespeichert. Der Browser schickt den Ton nur in dieser Zeit zur Spracherkennung an Google.":"Die Spracherkennung ist in diesem Browser nicht verfügbar. Nutze das Mikrofon der Tastatur im Textfeld."}),
+      H("div",{class:"inline"},[typed,addB]),
+      jl
+    ]));
+    drawJ();
+
+    /* Laminat */
+    var ll=H("div");
+    function drawL(){
+      ll.textContent="";
+      p.lagen.forEach(function(l){
+        var it=H("div",{class:"item"});
+        it.appendChild(H("div",{class:"l"},[
+          H("div",{class:"t",text:"Lage "+l.nr+": "+[l.gewebe,l.faser,l.gramm].filter(Boolean).join(" ")}),
+          H("div",{class:"s",text:[l.hersteller,l.ausr,l.gewicht?l.gewicht+" g":"",l.bereich,l.bemerkung].filter(Boolean).join(" · ")})
+        ]));
+        it.appendChild(confirmBtn("Löschen","Sicher?",function(){
+          p.lagen=p.lagen.filter(function(x){return x.id!==l.id;});
+          p.lagen.forEach(function(x,i){x.nr=i+1;});
+          touchP(p);flush();drawL();
+        }));
+        ll.appendChild(it);
+      });
+      if(!p.lagen.length)ll.appendChild(H("p",{class:"hint",text:"Noch keine Lage eingelegt."}));
+    }
+    var addLage=H("button",{type:"button",class:"big",text:"Lage hinzufügen",onclick:function(){
+      var d=draftLage;
+      if(!d.gewebe&&!d.faser&&!d.gewicht){setStatus("Bitte Gewebetyp, Faser oder Gewicht angeben.");return;}
+      p.lagen.push({id:newId(),nr:p.lagen.length+1,gewebe:d.gewebe||"",hersteller:d.hersteller||"",faser:d.faser||"",gramm:d.gramm||"",
+        gewicht:d.gewicht||"",ausr:d.ausr||"",bereich:d.bereich||"",bemerkung:d.bemerkung||"",zeit:Date.now()});
+      d.gewicht="";d.bemerkung="";touchP(p);flush();setStatus("Lage "+p.lagen.length+" gespeichert.");keepScroll(renderProtoView);
+    }});
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      H("h2",{text:"1. Laminat"}),ll,
+      H("h2",{text:"Neue Lage",style:"margin-top:14px"}),
+      fSelect("Gewebetyp",PE.gewebe,draftLage,"gewebe"),
+      fSelect("Hersteller / Lieferant",PE.hersteller,draftLage,"hersteller"),
+      fSelect("Fasermaterial",PE.faser,draftLage,"faser"),
+      fSelect("Grammatur",PE.gramm,draftLage,"gramm"),
+      fSelect("Ausrichtung",PE.ausr,draftLage,"ausr"),
+      fText("Gewicht (g)",draftLage,"gewicht",{type:"number",ph:"z. B. 12"}),
+      fText("Bereich",draftLage,"bereich",{ph:"z. B. bis Scharnierlinie"}),
+      fText("Bemerkung",draftLage,"bemerkung",{ph:"optional"}),
+      addLage
+    ]));
+    drawL();
+
+    /* Harz */
+    var al=H("div"),info=H("p",{class:"hint",text:""});
+    function calc(){
+      var d=draftAnsatz,inf=HARZ_INFO[(d.harz||"")+"|"+(d.haerter||"")],g=nz(d.harzG);
+      if(!d.harz||!d.haerter){info.textContent="Harz und Härter wählen.";return;}
+      if(!inf){info.textContent="Für diese Kombination habe ich keine Topfzeit hinterlegt.";return;}
+      info.textContent="Topfzeit ca. "+inf[0]+" min bei 20 °C, Mischung 100 : "+inf[1]+(g!==""?". Härter: "+r1(g*inf[1]/100)+" g":".")+" 10 °C wärmer halbiert die Topfzeit ungefähr.";
+    }
+    function drawA(){
+      al.textContent="";
+      p.ansaetze.forEach(function(a,i){
+        var it=H("div",{class:"item"}),l=H("div",{class:"l"});
+        l.appendChild(H("div",{class:"t",text:"Ansatz "+(i+1)+": "+a.harz+" + "+a.haerter}));
+        l.appendChild(H("div",{class:"s",text:[a.harzG!==null&&a.harzG!==""?a.harzG+" g Harz":"",a.haerterG!==null&&a.haerterG!==""?a.haerterG+" g Härter":"",a.verh,a.temp?a.temp+" °C":"","Start "+fmtTime(a.start)].filter(Boolean).join(" · ")}));
+        if(a.min)l.appendChild(H("div",{class:"cd","data-bis":String(a.start+a.min*60000),text:""}));
+        it.appendChild(l);
+        it.appendChild(confirmBtn("Löschen","Sicher?",function(){p.ansaetze=p.ansaetze.filter(function(x){return x.id!==a.id;});touchP(p);flush();drawA();}));
+        al.appendChild(it);
+      });
+      if(!p.ansaetze.length)al.appendChild(H("p",{class:"hint",text:"Noch kein Ansatz."}));
+      tick();
+    }
+    var startA=H("button",{type:"button",class:"big",text:"Ansatz starten (Topfzeit läuft)",onclick:function(){
+      var d=draftAnsatz;
+      if(!d.harz||!d.haerter){setStatus("Bitte Harz und Härter wählen.");return;}
+      var inf=HARZ_INFO[d.harz+"|"+d.haerter],g=nz(d.harzG);
+      p.ansaetze.push({id:newId(),harz:d.harz,haerter:d.haerter,harzG:g,haerterG:(inf&&g!=="")?r1(g*inf[1]/100):"",
+        verh:inf?"100 : "+inf[1]:"",temp:d.temp||"",start:Date.now(),min:inf?inf[0]:null});
+      touchP(p);flush();setStatus("Ansatz "+p.ansaetze.length+" gestartet.");drawA();
+    }});
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      H("h2",{text:"2. Harz"}),al,
+      H("h2",{text:"Neuer Ansatz",style:"margin-top:14px"}),
+      fSelect("Harz",PE.harz,draftAnsatz,"harz",calc),
+      fSelect("Härter",PE.haerter,draftAnsatz,"haerter",calc),
+      fText("Harz (g)",draftAnsatz,"harzG",{type:"number",ph:"z. B. 100"},calc),
+      fText("Raumtemperatur (°C)",draftAnsatz,"temp",{type:"number",ph:"z. B. 21"}),
+      info,startA
+    ]));
+    calc();drawA();
+
+    /* Gewicht und Aufwand */
+    var abw=H("p",{class:"hint",text:""});
+    function calcAbw(){
+      var s=nz(p.gewSoll),i=nz(p.gewIst);
+      abw.textContent=(s!==""&&i!=="")?"Abweichung: "+(i-s>0?"+":"")+r1(i-s)+" g":"";
+    }
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      H("h2",{text:"3. Gewicht und Aufwand"}),
+      fText("Soll-Gewicht (g)",p,"gewSoll",{type:"number"},function(){calcAbw();t();}),
+      fText("Ist-Gewicht (g)",p,"gewIst",{type:"number"},function(){calcAbw();t();}),
+      abw,
+      fText("Aufwand (Stunden)",p,"aufwand",{type:"number"},t)
+    ]));
+    calcAbw();
+
+    /* Auffälligkeiten */
+    var ta=H("textarea",{placeholder:"Auffälligkeiten und Änderungen"});ta.value=p.auff||"";
+    ta.addEventListener("input",function(){p.auff=ta.value;touchP(p);});
+    var micA=H("button",{type:"button",class:"talk",text:"🎤 Diktieren"});
+    if(SR)micA.addEventListener("click",function(){
+      dictateOnce(micA,null,function(txt){ta.value=(ta.value?ta.value+" ":"")+txt;p.auff=ta.value;touchP(p);flush();});
+    });else micA.hidden=true;
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      H("h2",{text:"4. Auffälligkeiten und Änderungen"}),ta,micA
+    ]));
+
+    root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
+      confirmBtn("Protokoll löschen","Wirklich löschen? Nochmal tippen",function(){
+        DATA.protokolle=DATA.protokolle.filter(function(x){return x.id!==p.id;});save();protoId=null;renderProtoView();window.scrollTo(0,0);
+      },"ghost danger")
+    ]));
+  }
+
+  function tick(){
+    var now=Date.now();
+    document.querySelectorAll(".cd[data-bis]").forEach(function(e){
+      var d=parseInt(e.getAttribute("data-bis"),10)-now;
+      if(d>0){var s=Math.ceil(d/1000);e.textContent="Topfzeit: noch "+String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");e.classList.remove("over");}
+      else{e.textContent="Topfzeit abgelaufen";e.classList.add("over");}
+    });
+  }
+  setInterval(tick,1000);
 
   /* Start */
   load();
