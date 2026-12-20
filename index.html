@@ -493,23 +493,24 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
   function matCosts(){
     var out={},miss={};
-    function bucket(p){var k=p.baunr||"ohne Baunummer";return out[k]||(out[k]={tot:0,det:{},offen:0});}
+    function bucket(p){var k=p.baunr||"ohne Baunummer";return out[k]||(out[k]={tot:0,det:{},offen:0,liste:[]});}
     DATA.protokolle.forEach(function(p){
       var b=bucket(p),dn=p.bauteil||"ohne Bauteil";
       function add(v){b.tot+=v;b.det[dn]=(b.det[dn]||0)+v;}
+      function fehlt(txt){b.offen++;b.liste.push(dn+", "+txt);}
       (p.lagen||[]).forEach(function(l){
         var pr=preisOf([[l.faser,l.gramm,l.gewebe].join(" "),[l.faser,l.gramm].join(" ")]);
         var nm=[l.faser,l.gramm].join(" ").trim()||"Lage";
-        if(!pr){b.offen++;miss[nm]=1;return;}
+        if(!pr){fehlt("Lage "+l.nr+" ("+nm+"): Preis fehlt");miss[nm]=1;return;}
         var c=Number(pr.preis)||0,g=pnum(l.gewicht);
         if(pr.einheit==="m²"){
           var ar=lageFlaeche(p,l);
           if(ar!==null){add(ar/100*c);return;}
           var gm=pnum(l.gramm);
           if(g>0&&gm>0){add(g/gm*c);return;}
-          b.offen++;return;
+          fehlt("Lage "+l.nr+" ("+nm+"): Fläche fehlt, bei ü.a. Bereich und Modellfläche, sonst Prozent oder Fläche eintragen");return;
         }
-        if(!(g>0)){b.offen++;return;}
+        if(!(g>0)){fehlt("Lage "+l.nr+" ("+nm+"): Gewicht fehlt");return;}
         add(pr.einheit==="kg"?g/1000*c:g*c);
       });
       (p.ansaetze||[]).forEach(function(a){
@@ -517,7 +518,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
           var g=pnum(x[1]);
           if(!x[0]||!(g>0))return;
           var pr=preisOf(x[2]);
-          if(!pr){b.offen++;miss[x[0]]=1;return;}
+          if(!pr){fehlt("Ansatz: Preis für "+x[0]+" fehlt");miss[x[0]]=1;return;}
           var c=Number(pr.preis)||0;add(pr.einheit==="kg"?g/1000*c:g*c);
         });
       });
@@ -571,7 +572,10 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     row("Materialkosten (berechnet)",num.format(g.tot)+" €",true);
     if(tot>0&&g.tot>0)row("Materialkosten je dm² Bauteilfläche",num.format(g.tot/tot)+" €");
     Object.keys(g.det).sort().forEach(function(d){var q=row(d,num.format(g.det[d])+" €");q.style.paddingLeft="12px";q.style.fontSize="14px";});
-    if(g.offen)box.appendChild(H("p",{class:"hint",text:g.offen+" Position"+(g.offen>1?"en":"")+" nicht eingerechnet (Preis, Gewicht oder Fläche fehlt)."}));
+    if(g.offen){
+      box.appendChild(H("p",{class:"hint",text:g.offen+" Position"+(g.offen>1?"en":"")+" nicht eingerechnet:"}));
+      g.liste.forEach(function(t){box.appendChild(H("p",{class:"hint",style:"margin:2px 0",text:"· "+t}));});
+    }
   }
   function renderModelle(){
     var root=$("modelleRoot");if(!root)return;root.textContent="";
