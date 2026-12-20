@@ -674,12 +674,12 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     normAll();
     var pr=[["Datum","Projekt","Baunummer","Ausführung","Bauteil","Bearbeiter","Soll Gewicht g","Ist Gewicht g","Aufwand h","Auffälligkeiten"]],
         lg=[["Datum","Projekt","Bauteil","Lage","Gewebetyp","Hersteller / Lieferant","Fasermaterial","Grammatur","Gewicht g","Ausrichtung","Bereich","Bemerkung"]],
-        hz=[["Datum","Projekt","Bauteil","Ansatz","Harz","Härter","Harz g","Härter g","Mischverhältnis","Raumtemperatur °C","Start","Topfzeit min"]],
+        hz=[["Datum","Projekt","Bauteil","Ansatz","Harz","Härter","Harz g","Härter g","Mischverhältnis","Raumtemperatur °C","Start","Topfzeit min","Beendet um"]],
         jn=[["Datum","Uhrzeit","Projekt","Bauteil","Notiz"]];
     DATA.protokolle.slice().sort(function(a,b){return (a.datum||"")<(b.datum||"")?-1:1;}).forEach(function(q){
       pr.push([q.datum||"",q.projekt||"",q.baunr||"",q.variante||"",q.bauteil||"",q.bearbeiter||"",nz(q.gewSoll),nz(q.gewIst),nz(q.aufwand),q.auff||""]);
       q.lagen.forEach(function(l){lg.push([q.datum||"",q.projekt||"",q.bauteil||"",l.nr,l.gewebe||"",l.hersteller||"",l.faser||"",l.gramm||"",nz(l.gewicht),l.ausr||"",l.bereich||"",l.bemerkung||""]);});
-      q.ansaetze.forEach(function(a,i){hz.push([q.datum||"",q.projekt||"",q.bauteil||"",i+1,a.harz||"",a.haerter||"",nz(a.harzG),nz(a.haerterG),a.verh||"",nz(a.temp),fmtTime(a.start),a.min||""]);});
+      q.ansaetze.forEach(function(a,i){hz.push([q.datum||"",q.projekt||"",q.bauteil||"",i+1,a.harz||"",a.haerter||"",nz(a.harzG),nz(a.haerterG),a.verh||"",nz(a.temp),fmtTime(a.start),a.min||"",a.ende?fmtTime(a.ende):""]);});
       q.journal.slice().sort(function(a,b){return a.t-b.t;}).forEach(function(n){jn.push([fmtDay(n.t),fmtTime(n.t),q.projekt||"",q.bauteil||"",n.text]);});
     });
     var sheets=[{name:"Kosten",rows:kosten},{name:"Stunden",rows:std},{name:"Zusammenfassung",rows:sum}];
@@ -968,7 +968,11 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         var it=H("div",{class:"item"}),l=H("div",{class:"l"});
         l.appendChild(H("div",{class:"t",text:"Ansatz "+(i+1)+": "+a.harz+" + "+a.haerter}));
         l.appendChild(H("div",{class:"s",text:[a.harzG!==null&&a.harzG!==""?a.harzG+" g Harz":"",a.haerterG!==null&&a.haerterG!==""?a.haerterG+" g Härter":"",a.verh,a.temp?a.temp+" °C":"","Start "+fmtTime(a.start)].filter(Boolean).join(" · ")}));
-        if(a.min)l.appendChild(H("div",{class:"cd","data-bis":String(a.start+a.min*60000),text:""}));
+        if(a.ende)l.appendChild(H("div",{class:"cd",text:"Topfzeit beendet um "+fmtTime(a.ende)+", nach "+Math.max(1,Math.round((a.ende-a.start)/60000))+" min"}));
+        else if(a.min){
+          l.appendChild(H("div",{class:"cd","data-bis":String(a.start+a.min*60000),text:""}));
+          l.appendChild(H("button",{type:"button",class:"ghost",style:"margin-top:6px",text:"Topfzeit beenden",onclick:function(){a.ende=Date.now();touchP(p);flush();setStatus("Topfzeit beendet.");drawA();}}));
+        }
         it.appendChild(l);
         it.appendChild(confirmBtn("Löschen","Sicher?",function(){p.ansaetze=p.ansaetze.filter(function(x){return x.id!==a.id;});touchP(p);flush();drawA();}));
         al.appendChild(it);
