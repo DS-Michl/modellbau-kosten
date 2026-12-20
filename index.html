@@ -163,6 +163,9 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       <div class="field"><span>Bereich</span>
         <div class="chips" id="sBereichChips"></div>
         <input type="text" id="sBereich" placeholder="Bereich, z. B. Formenbau" autocomplete="off"></div>
+      <div class="field"><span>Baunummer des Modells (optional)</span>
+        <div class="chips" id="sBaunrChips"></div>
+        <input type="text" id="sBaunr" placeholder="z. B. #1" autocomplete="off"></div>
       <div class="field"><span>Bauteil / Form (optional)</span>
         <div class="chips" id="sBauteilChips"></div>
         <input type="text" id="sBauteil" placeholder="z. B. Außenflügel, Rumpf" autocomplete="off">
@@ -325,14 +328,16 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
   var BAUTEILE=["Außenflügel","Innenflügel","Rumpf","Seitenleitwerk","Höhenleitwerk"];
   function bauteile(){return uniq(BAUTEILE.concat(DATA.stunden.map(function(r){return r.bauteil;})));}
+  function baunrs(){return uniq(DATA.stunden.map(function(r){return r.baunr;}).concat(DATA.protokolle.map(function(r){return r.baunr;})));}
   function paintChips(){
+    chips("sBaunrChips",baunrs(),"sBaunr");
     chips("sBauteilChips",bauteile(),"sBauteil");
     chips("sPersonChips",personen(),"sPerson");chips("sProjektChips",projekte(),"sProjekt");chips("sBereichChips",bereiche(),"sBereich");
     chips("projektChips",projekte(),"projekt");chips("bereichChips",bereiche(),"bereich");
     chips("kategorieChips",uniq(KATEGORIEN.concat(DATA.posten.map(function(r){return r.kategorie;}))),"kategorie");
     chips("bezahltChips",personen(),"bezahltVon");
   }
-  ["sPerson","sProjekt","sBereich","sBauteil","projekt","bereich","kategorie","bezahltVon"].forEach(function(id){$(id).addEventListener("input",paintChips);});
+  ["sPerson","sProjekt","sBereich","sBauteil","sBaunr","projekt","bereich","kategorie","bezahltVon"].forEach(function(id){$(id).addEventListener("input",paintChips);});
 
   function fillSelect(id,items,allLabel){
     var s=$(id),cur=s.value;s.textContent="";
@@ -369,7 +374,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     rows.slice(0,10).forEach(function(r){
       var it=el("div",undefined,"item"),l=el("div",undefined,"l");
       l.appendChild(el("div",r.taetigkeit||(r.bauteil?"Aufwand pauschal":"Aufwand"),"t"));
-      l.appendChild(el("div",[fmtDate(r.datum),r.person,r.projekt,r.bereich,r.bauteil].filter(Boolean).join(" · "),"s"));
+      l.appendChild(el("div",[fmtDate(r.datum),r.person,r.projekt,r.bereich,r.baunr,r.bauteil].filter(Boolean).join(" · "),"s"));
       var bd=el("button","Löschen","link danger");bd.type="button";
       bd.addEventListener("click",function(){removeRow("stunden",r.id,num.format(Number(r.stunden)||0)+" Stunden "+r.person);});
       l.appendChild(bd);it.appendChild(l);it.appendChild(el("div",num.format(Number(r.stunden)||0)+" h","r"));list.appendChild(it);
@@ -381,10 +386,13 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     Object.keys(per).sort().forEach(function(k){var r=el("div",undefined,"row");r.appendChild(el("span",k));r.appendChild(el("span",num.format(per[k])+" h"));ov.appendChild(r);});
     if(!rows.length)ov.appendChild(el("p","Noch kein Aufwand erfasst.","hint"));
     else{var rt=el("div",undefined,"row");rt.style.fontWeight="700";rt.appendChild(el("span","Gesamt"));rt.appendChild(el("span",num.format(tot)+" h"));ov.appendChild(rt);}
-    var pb={};rows.forEach(function(r){if(r.bauteil){var kb=[r.projekt,r.bereich,r.bauteil].filter(Boolean).join(" · ");pb[kb]=(pb[kb]||0)+(Number(r.stunden)||0);}});
-    var pbk=Object.keys(pb).sort();
-    if(pbk.length){var hb=el("h2","Stunden je Bauteil");hb.style.marginTop="14px";ov.appendChild(hb);
-      pbk.forEach(function(k){var r=el("div",undefined,"row");r.appendChild(el("span",k));r.appendChild(el("span",num.format(pb[k])+" h"));ov.appendChild(r);});}
+    var gb={};rows.forEach(function(r){if(r.baunr||r.bauteil){var kn=r.baunr||"ohne Baunummer";var g=gb[kn]||(gb[kn]={tot:0,det:{}});var h=Number(r.stunden)||0;g.tot+=h;var kd=[r.projekt,r.bereich,r.bauteil].filter(Boolean).join(" · ")||"ohne Zuordnung";g.det[kd]=(g.det[kd]||0)+h;}});
+    var gk=Object.keys(gb).sort(function(a,b){return a.localeCompare(b,"de",{numeric:true});});
+    if(gk.length){var hb=el("h2","Stunden je Baunummer");hb.style.marginTop="14px";ov.appendChild(hb);
+      gk.forEach(function(k){
+        var r=el("div",undefined,"row");r.style.fontWeight="700";r.style.marginTop="8px";r.appendChild(el("span",k));r.appendChild(el("span",num.format(gb[k].tot)+" h"));ov.appendChild(r);
+        Object.keys(gb[k].det).sort().forEach(function(d){var q=el("div",undefined,"row");q.style.paddingLeft="12px";q.style.fontSize="14px";q.appendChild(el("span",d));q.appendChild(el("span",num.format(gb[k].det[d])+" h"));ov.appendChild(q);});
+      });}
   }
   function renderTiles(){
     var box=$("tiles");box.textContent="";
@@ -440,7 +448,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     var h=parseFloat($("sStunden").value),person=$("sPerson").value.trim(),proj=$("sProjekt").value.trim();
     if(!isFinite(h)||h<=0){setStatus("Bitte Stunden angeben.");return;}
     if(!person||!proj){setStatus("Bitte Person und Projekt angeben.");return;}
-    var data={id:newId(),datum:$("sDatum").value||today(),person:person,projekt:proj,bereich:$("sBereich").value.trim(),bauteil:$("sBauteil").value.trim(),stunden:h,taetigkeit:$("sTaetigkeit").value.trim()};
+    var data={id:newId(),datum:$("sDatum").value||today(),person:person,projekt:proj,bereich:$("sBereich").value.trim(),bauteil:$("sBauteil").value.trim(),baunr:$("sBaunr").value.trim(),stunden:h,taetigkeit:$("sTaetigkeit").value.trim()};
     pref("person",person);pref("sProjekt",proj);pref("sBereich",data.bereich);
     if(upsert("stunden",data)){setStatus("Aufwand gespeichert: "+num.format(h)+" Stunden.");$("sStunden").value="";$("sTaetigkeit").value="";$("sBauteil").value="";renderAll();}
   });
@@ -562,8 +570,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   $("exportBtn").addEventListener("click",function(){
     var kosten=[["Datum","Projekt","Bereich","Händler","Beschreibung","Kategorie","Betrag EUR","Bezahlt von","Geschätzt"]].concat(
       DATA.posten.slice().sort(sortDesc).map(function(r){return [r.datum||"",r.projekt||"",r.bereich||"",r.haendler||"",r.beschreibung||"",r.kategorie||"",Number(r.betrag)||0,r.bezahltVon||"",r.geschaetzt?"ja":""];}));
-    var std=[["Datum","Person","Projekt","Bereich","Bauteil","Tätigkeit","Stunden"]].concat(
-      DATA.stunden.slice().sort(sortDesc).map(function(r){return [r.datum||"",r.person||"",r.projekt||"",r.bereich||"",r.bauteil||"",r.taetigkeit||"",Number(r.stunden)||0];}));
+    var std=[["Datum","Person","Projekt","Bereich","Baunummer","Bauteil","Tätigkeit","Stunden"]].concat(
+      DATA.stunden.slice().sort(sortDesc).map(function(r){return [r.datum||"",r.person||"",r.projekt||"",r.bereich||"",r.baunr||"",r.bauteil||"",r.taetigkeit||"",Number(r.stunden)||0];}));
     var sum=[["Projekt","Bereich","Summe EUR"]];
     projekte().forEach(function(p){
       var per={},tot=0,h=0;
