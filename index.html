@@ -514,6 +514,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     });
     return {out:out,miss:Object.keys(miss)};
   }
+  var editPreis=null;
   function renderMat(){
     var dl=$("dlMat");if(!dl)return;dl.textContent="";
     var names=[];PE.faser.forEach(function(f){PE.gramm.forEach(function(g){names.push(f+" "+g);});});
@@ -523,9 +524,15 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     DATA.preise.slice().sort(function(a,b){return a.name.localeCompare(b.name,"de");}).forEach(function(r){
       var it=el("div",undefined,"item"),l=el("div",undefined,"l");
       l.appendChild(el("div",r.name,"t"));
+      var be=el("button","Bearbeiten","link");be.type="button";
+      be.addEventListener("click",function(){
+        editPreis=r.id;$("mName").value=r.name;$("mUnit").value=r.einheit;$("mPreis").value=r.preis;
+        $("mSave").textContent="Änderung speichern";setStatus("Preis „"+r.name+"“ wird bearbeitet.");
+        window.scrollTo(0,0);$("mPreis").focus();
+      });
       var bd=el("button","Löschen","link danger");bd.type="button";
       bd.addEventListener("click",function(){removeRow("preise",r.id,"Preis "+r.name);});
-      l.appendChild(bd);it.appendChild(l);
+      l.appendChild(be);l.appendChild(bd);it.appendChild(l);
       it.appendChild(el("div",num.format(Number(r.preis)||0)+" € je "+r.einheit,"r"));box.appendChild(it);
     });
     if(!DATA.preise.length)box.appendChild(el("p","Noch kein Preis hinterlegt.","hint"));
@@ -596,9 +603,9 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     var n=$("mName").value.trim(),p=parseFloat(String($("mPreis").value).replace(",","."));
     if(!n){setStatus("Bitte ein Material angeben.");return;}
     if(!isFinite(p)||p<0){setStatus("Bitte einen Preis angeben.");return;}
-    var ex=DATA.preise.filter(function(r){return nkey(r.name)===nkey(n)&&r.einheit===$("mUnit").value;})[0];
-    DATA.preise=DATA.preise.filter(function(r){return nkey(r.name)!==nkey(n);});
-    if(upsert("preise",{id:ex?ex.id:newId(),name:n,einheit:$("mUnit").value,preis:p})){setStatus("Preis gespeichert: "+n+".");$("mName").value="";$("mPreis").value="";renderAll();}
+    var ex=DATA.preise.filter(function(r){return r.id===editPreis;})[0]||DATA.preise.filter(function(r){return nkey(r.name)===nkey(n);})[0];
+    DATA.preise=DATA.preise.filter(function(r){return r.id!==editPreis&&nkey(r.name)!==nkey(n);});
+    if(upsert("preise",{id:ex?ex.id:newId(),name:n,einheit:$("mUnit").value,preis:p})){setStatus("Preis gespeichert: "+n+".");editPreis=null;$("mSave").textContent="Preis speichern";$("mName").value="";$("mPreis").value="";renderAll();}
   });
 
   $("sSave").addEventListener("click",function(){
