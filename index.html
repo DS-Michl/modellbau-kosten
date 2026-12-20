@@ -241,6 +241,23 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       <div id="hoursOverview"></div>
     </div>
     <div class="panel" style="margin-top:14px">
+      <h2>Materialpreise</h2>
+      <div class="field"><span>Material</span>
+        <input type="text" id="mName" list="dlMat" placeholder="z. B. CFK 160 g, Harz L, Härter CL" autocomplete="off"><datalist id="dlMat"></datalist></div>
+      <div class="two">
+        <div class="field"><span>Einheit</span><select id="mUnit"><option>g</option><option>kg</option><option>m²</option></select></div>
+        <div class="field"><span>Preis in EUR je Einheit</span><input type="number" id="mPreis" step="any" min="0" inputmode="decimal" placeholder="z. B. 0,12"></div>
+      </div>
+      <button type="button" class="big" id="mSave">Preis speichern</button>
+      <div id="mList" style="margin-top:10px"></div>
+      <p class="hint">Gewebe: Faser, Grammatur und optional Gewebetyp als Namen, z. B. „CFK 160 g“ oder „CFK 160 g Leinen“. Harz und Härter mit ihrem Namen, z. B. „Harz L“ und „CL“. Der genauere Name gilt zuerst.</p>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h2>Materialkosten je Baunummer</h2>
+      <div id="matCost"></div>
+      <p class="hint">Berechnet aus den Bauprotokollen: Lagengewicht und Harzansätze mal Preis. Bei Preis je m² wird die Fläche aus Gewicht und Grammatur ermittelt. Nicht eingerechnet sind Lagen ohne Gewicht und Material ohne Preis.</p>
+    </div>
+    <div class="panel" style="margin-top:14px">
       <h2>Daten</h2>
       <div class="stack">
         <button type="button" class="big" id="exportBtn">Excel-Datei exportieren</button>
@@ -267,7 +284,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 (function(){
   "use strict";
   var KEY="modellbau_kosten_v1";
-  var DATA={posten:[],stunden:[],budgets:{},protokolle:[]};
+  var DATA={posten:[],stunden:[],budgets:{},protokolle:[],preise:[]};
   var editId=null;
   var eur=new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
   var num=new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -289,7 +306,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 
   /* Speicher: alles liegt in localStorage dieses Browsers. */
   function load(){
-    try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);DATA.posten=d.posten||[];DATA.stunden=d.stunden||[];DATA.budgets=d.budgets||{};DATA.protokolle=d.protokolle||[];}}
+    try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);DATA.posten=d.posten||[];DATA.stunden=d.stunden||[];DATA.budgets=d.budgets||{};DATA.protokolle=d.protokolle||[];DATA.preise=d.preise||[];}}
     catch(e){setStatus("Gespeicherte Daten konnten nicht gelesen werden.");}
   }
   function save(){
@@ -419,7 +436,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   function renderAll(){
     paintChips();hourChips();
     fillSelect("fProjekt",projekte(),"Alle Projekte");fillSelect("fBereich",bereiche(),"Alle Bereiche");
-    renderTiles();renderKosten();renderStunden();
+    renderTiles();renderKosten();renderStunden();renderMat();
   }
   $("fProjekt").addEventListener("change",renderKosten);$("fBereich").addEventListener("change",renderKosten);
 
@@ -443,6 +460,78 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
   document.querySelectorAll("nav.tabs button").forEach(function(b){b.addEventListener("click",function(){location.hash=b.dataset.tab;});});
   window.addEventListener("hashchange",function(){showTab(location.hash.slice(1));});
+
+  /* Materialpreise und berechnete Materialkosten je Baunummer */
+  function nkey(t){return String(t||"").toLowerCase().replace(/\s+/g," ").trim();}
+  function preisOf(keys){
+    for(var k=0;k<keys.length;k++){var n=nkey(keys[k]);if(!n)continue;
+      for(var i=0;i<DATA.preise.length;i++){if(nkey(DATA.preise[i].name)===n)return DATA.preise[i];}}
+    return null;
+  }
+  function matCosts(){
+    var out={},miss={};
+    function bucket(p){var k=p.baunr||"ohne Baunummer";return out[k]||(out[k]={tot:0,det:{},offen:0});}
+    DATA.protokolle.forEach(function(p){
+      var b=bucket(p),dn=[p.bauteil,[p.variante].filter(Boolean).join(" ")].filter(Boolean).join(" · ")||"ohne Bauteil";
+      function add(v){b.tot+=v;b.det[dn]=(b.det[dn]||0)+v;}
+      (p.lagen||[]).forEach(function(l){
+        var g=parseFloat(String(l.gewicht).replace(",","."));
+        if(!isFinite(g)||g<=0){b.offen++;return;}
+        var pr=preisOf([[l.faser,l.gramm,l.gewebe].join(" "),[l.faser,l.gramm].join(" ")]);
+        if(!pr||!(Number(pr.preis)>=0)){b.offen++;miss[[l.faser,l.gramm].join(" ").trim()||"Lage"]=1;return;}
+        var c=Number(pr.preis);
+        if(pr.einheit==="kg")add(g/1000*c);
+        else if(pr.einheit==="m²"){var gm=parseFloat(String(l.gramm).replace(",","."));if(!isFinite(gm)||gm<=0){b.offen++;return;}add(g/gm*c);}
+        else add(g*c);
+      });
+      (p.ansaetze||[]).forEach(function(a){
+        [[a.harz,a.harzG,[a.harz]],[a.haerter,a.haerterG,["Härter "+a.haerter,a.haerter]]].forEach(function(x){
+          var g=parseFloat(String(x[1]).replace(",","."));
+          if(!x[0]||!isFinite(g)||g<=0)return;
+          var pr=preisOf(x[2]);
+          if(!pr){b.offen++;miss[x[0]]=1;return;}
+          var c=Number(pr.preis)||0;add(pr.einheit==="kg"?g/1000*c:g*c);
+        });
+      });
+    });
+    return {out:out,miss:Object.keys(miss)};
+  }
+  function renderMat(){
+    var dl=$("dlMat");if(!dl)return;dl.textContent="";
+    var names=[];PE.faser.forEach(function(f){PE.gramm.forEach(function(g){names.push(f+" "+g);});});
+    PE.harz.concat(PE.haerter).forEach(function(n){names.push(n);});
+    uniq(names).forEach(function(n){var o=document.createElement("option");o.value=n;dl.appendChild(o);});
+    var box=$("mList");box.textContent="";
+    DATA.preise.slice().sort(function(a,b){return a.name.localeCompare(b.name,"de");}).forEach(function(r){
+      var it=el("div",undefined,"item"),l=el("div",undefined,"l");
+      l.appendChild(el("div",r.name,"t"));
+      var bd=el("button","Löschen","link danger");bd.type="button";
+      bd.addEventListener("click",function(){removeRow("preise",r.id,"Preis "+r.name);});
+      l.appendChild(bd);it.appendChild(l);
+      it.appendChild(el("div",num.format(Number(r.preis)||0)+" € je "+r.einheit,"r"));box.appendChild(it);
+    });
+    if(!DATA.preise.length)box.appendChild(el("p","Noch kein Preis hinterlegt.","hint"));
+    var c=matCosts(),keys=Object.keys(c.out).filter(function(k){return c.out[k].tot>0||c.out[k].offen>0;}).sort(function(a,b){return a.localeCompare(b,"de",{numeric:true});});
+    var mc=$("matCost");mc.textContent="";
+    if(!keys.length){mc.appendChild(el("p","Noch keine Protokolle mit Gewichten.","hint"));return;}
+    var all=0;
+    keys.forEach(function(k){
+      var g=c.out[k];all+=g.tot;
+      var r=el("div",undefined,"row");r.style.fontWeight="700";r.style.marginTop="8px";r.appendChild(el("span",k));r.appendChild(el("span",num.format(g.tot)+" €"));mc.appendChild(r);
+      Object.keys(g.det).sort().forEach(function(d){var q=el("div",undefined,"row");q.style.paddingLeft="12px";q.style.fontSize="14px";q.appendChild(el("span",d));q.appendChild(el("span",num.format(g.det[d])+" €"));mc.appendChild(q);});
+      if(g.offen){mc.appendChild(el("p",g.offen+" Position"+(g.offen>1?"en":"")+" nicht eingerechnet (Gewicht oder Preis fehlt).","hint"));}
+    });
+    var t=el("div",undefined,"row");t.style.fontWeight="700";t.style.borderTop="1px solid var(--line)";t.style.marginTop="10px";t.style.paddingTop="8px";t.appendChild(el("span","Gesamt"));t.appendChild(el("span",num.format(all)+" €"));mc.appendChild(t);
+    if(c.miss.length)mc.appendChild(el("p","Preis fehlt für: "+c.miss.join(", "),"hint"));
+  }
+  $("mSave").addEventListener("click",function(){
+    var n=$("mName").value.trim(),p=parseFloat(String($("mPreis").value).replace(",","."));
+    if(!n){setStatus("Bitte ein Material angeben.");return;}
+    if(!isFinite(p)||p<0){setStatus("Bitte einen Preis angeben.");return;}
+    var ex=DATA.preise.filter(function(r){return nkey(r.name)===nkey(n)&&r.einheit===$("mUnit").value;})[0];
+    DATA.preise=DATA.preise.filter(function(r){return nkey(r.name)!==nkey(n);});
+    if(upsert("preise",{id:ex?ex.id:newId(),name:n,einheit:$("mUnit").value,preis:p})){setStatus("Preis gespeichert: "+n+".");$("mName").value="";$("mPreis").value="";renderAll();}
+  });
 
   $("sSave").addEventListener("click",function(){
     var h=parseFloat($("sStunden").value),person=$("sPerson").value.trim(),proj=$("sProjekt").value.trim();
@@ -594,6 +683,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       q.journal.slice().sort(function(a,b){return a.t-b.t;}).forEach(function(n){jn.push([fmtDay(n.t),fmtTime(n.t),q.projekt||"",q.bauteil||"",n.text]);});
     });
     var sheets=[{name:"Kosten",rows:kosten},{name:"Stunden",rows:std},{name:"Zusammenfassung",rows:sum}];
+    if(DATA.preise.length)sheets.push({name:"Materialpreise",rows:[["Material","Einheit","Preis EUR je Einheit"]].concat(DATA.preise.map(function(r){return [r.name,r.einheit,Number(r.preis)||0];}))});
     if(DATA.protokolle.length)sheets.push({name:"Protokolle",rows:pr},{name:"Laminat",rows:lg},{name:"Harz",rows:hz},{name:"Journal",rows:jn});
     var blob=buildXlsx(sheets);
     shareOrSave(blob,"Modellbau-Kosten "+today()+".xlsx","Excel-Datei erstellt.");
@@ -601,7 +691,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 
   /* Datensicherung und Abgleich */
   $("backupBtn").addEventListener("click",function(){
-    var blob=new Blob([JSON.stringify({app:"modellbau-kosten",version:1,exportiert:new Date().toISOString(),posten:DATA.posten,stunden:DATA.stunden,budgets:DATA.budgets,protokolle:DATA.protokolle},null,1)],{type:"application/json"});
+    var blob=new Blob([JSON.stringify({app:"modellbau-kosten",version:1,exportiert:new Date().toISOString(),posten:DATA.posten,stunden:DATA.stunden,budgets:DATA.budgets,protokolle:DATA.protokolle,preise:DATA.preise},null,1)],{type:"application/json"});
     shareOrSave(blob,"Modellbau-Datensicherung "+today()+".json","Datensicherung erstellt.");
   });
   $("importBtn").addEventListener("click",function(){$("importFile").click();});
@@ -611,9 +701,9 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     rd.onload=function(){
       try{
         var d=JSON.parse(rd.result);
-        if(!d||(!Array.isArray(d.posten)&&!Array.isArray(d.stunden)&&!Array.isArray(d.protokolle)))throw new Error("Keine Datensicherung dieser App.");
+        if(!d||(!Array.isArray(d.posten)&&!Array.isArray(d.stunden)&&!Array.isArray(d.protokolle)&&!Array.isArray(d.preise)))throw new Error("Keine Datensicherung dieser App.");
         var added=0,changed=0;
-        ["posten","stunden","protokolle"].forEach(function(col){
+        ["posten","stunden","protokolle","preise"].forEach(function(col){
           (d[col]||[]).forEach(function(row){
             if(!row||!row.id)return;
             var i=DATA[col].findIndex(function(r){return r.id===row.id;});
