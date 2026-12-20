@@ -302,7 +302,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   function remove(col,id){DATA[col]=DATA[col].filter(function(r){return r.id!==id;});save();renderAll();}
 
   function projekte(){return uniq(DATA.posten.map(function(r){return r.projekt;}).concat(DATA.stunden.map(function(r){return r.projekt;})));}
-  function bereiche(){return uniq(DATA.posten.map(function(r){return r.bereich;}).concat(DATA.stunden.map(function(r){return r.bereich;})));}
+  function bereiche(){return uniq(["Urmodell","Formenbau","Teile-/Gerätebau"].concat(DATA.posten.map(function(r){return r.bereich;}),DATA.stunden.map(function(r){return r.bereich;})));}
   function personen(){return uniq(DATA.posten.map(function(r){return r.bezahltVon;}).concat(DATA.stunden.map(function(r){return r.person;})));}
 
   function chips(boxId,values,inputId){
