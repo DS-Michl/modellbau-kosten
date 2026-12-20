@@ -468,15 +468,15 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       for(var i=0;i<DATA.preise.length;i++){if(nkey(DATA.preise[i].name)===n)return DATA.preise[i];}}
     return null;
   }
-  var MB=["Außenflügel","Innenflügel","Rumpf","Leitwerk","Seitenleitwerk","Höhenleitwerk"];
+  var MB=["Außenflügel","Innenflügel","Rumpf","Höhenleitwerk","Seitenleitwerk","Leitwerk"];
   function pnum(v){var x=parseFloat(String(v===undefined||v===null?"":v).replace(",","."));return isFinite(x)?x:null;}
-  function modelOf(baunr){var n=nkey(baunr);if(!n)return null;return DATA.modelle.filter(function(m){return nkey(m.baunr)===n;})[0]||null;}
-  function modelArea(baunr,bauteil){var m=modelOf(baunr);if(!m||!m.flaechen)return null;var v=pnum(m.flaechen[bauteil]);return v>0?v:null;}
+  function modelOf(typ){var n=nkey(typ);if(!n)return null;return DATA.modelle.filter(function(m){return nkey(m.name)===n;})[0]||null;}
+  function modelArea(typ,bauteil){var m=modelOf(typ);if(!m||!m.flaechen)return null;var v=pnum(m.flaechen[bauteil]);return v>0?v:null;}
   function modelTotal(m){var t=0;if(m&&m.flaechen)MB.forEach(function(b){var v=pnum(m.flaechen[b]);if(v>0)t+=v;});return t;}
   /* Lagen sind symmetrisch aufgebaut: eine Lage über alles zählt oben und unten, also doppelte Bauteilfläche */
   function lageFlaeche(p,l){
     var v=pnum(l.flaeche);if(v>0)return v;
-    if(/ü\.?\s?a\b|überall|komplett|gesamt/i.test(l.bereich||"")){var a=modelArea(p.baunr,p.bauteil);if(a!==null)return 2*a;}
+    if(/ü\.?\s?a\b|überall|komplett|gesamt/i.test(l.bereich||"")){var a=modelArea(p.projekt,p.bauteil);if(a!==null)return 2*a;}
     return null;
   }
   function matCosts(){
@@ -528,18 +528,26 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     });
     if(!DATA.preise.length)box.appendChild(el("p","Noch kein Preis hinterlegt.","hint"));
   }
-  /* Modelle: Daten je Baunummer und Zusammenfassung */
+  /* Modelltypen (Flächen) und Zusammenfassung je Baunummer */
   function baunrKeys(){
-    var k=uniq(DATA.modelle.map(function(m){return m.baunr;}).concat(DATA.protokolle.map(function(p){return p.baunr;}),DATA.stunden.map(function(r){return r.baunr;})));
+    var k=uniq(DATA.protokolle.map(function(p){return p.baunr;}).concat(DATA.stunden.map(function(r){return r.baunr;})));
     return k.sort(function(a,b){return a.localeCompare(b,"de",{numeric:true});});
   }
   function hoursOf(baunr){var n=nkey(baunr),t=0;DATA.stunden.forEach(function(r){if(nkey(r.baunr)===n)t+=Number(r.stunden)||0;});return t;}
+  function typOf(baunr){
+    var n=nkey(baunr),p=DATA.protokolle.filter(function(x){return nkey(x.baunr)===n&&x.projekt;})[0];
+    if(p)return p.projekt;
+    var r=DATA.stunden.filter(function(x){return nkey(x.baunr)===n&&x.projekt;})[0];
+    return r?r.projekt:"";
+  }
   function fillSummary(box,baunr){
     box.textContent="";
-    var m=modelOf(baunr),c=matCosts(),g=c.out[baunr]||{tot:0,det:{},offen:0};
+    var typ=typOf(baunr),m=modelOf(typ),c=matCosts(),g=c.out[baunr]||{tot:0,det:{},offen:0};
     var tot=modelTotal(m);
     function row(a,b,bold){var r=H("div",{class:"row"},[H("span",{text:a}),H("span",{text:b})]);if(bold)r.style.fontWeight="700";box.appendChild(r);return r;}
+    if(typ)row("Modelltyp",typ);
     if(tot>0){row("Fläche der Bauteile",num.format(tot)+" dm²");row("Lagenfläche je Lage über alles (beidseitig)",num.format(2*tot)+" dm²");}
+    else if(typ)box.appendChild(H("p",{class:"hint",text:"Für „"+typ+"“ sind noch keine Flächen hinterlegt (oben unter Modelltypen)."}));
     row("Aufwand",num.format(hoursOf(baunr))+" h");
     row("Materialkosten (berechnet)",num.format(g.tot)+" €",true);
     if(tot>0&&g.tot>0)row("Materialkosten je dm² Bauteilfläche",num.format(g.tot/tot)+" €");
@@ -548,38 +556,37 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
   function renderModelle(){
     var root=$("modelleRoot");if(!root)return;root.textContent="";
-    root.appendChild(H("div",{class:"panel"},[
-      H("h2",{text:"Modelle"}),
-      H("p",{class:"hint",text:"Pro Baunummer die Flächen der Bauteile eintragen (dm²). Lagen sind symmetrisch aufgebaut: eine Lage über alles zählt oben und unten, also die doppelte Fläche. Damit rechnet die App Materialkosten nach Fläche."}),
-      H("button",{type:"button",class:"big",style:"margin-top:8px",text:"Neues Modell",onclick:function(){
-        var nums=DATA.modelle.map(function(x){return parseInt(String(x.baunr).replace(/\D/g,""),10)||0;});
-        var n="#"+((nums.length?Math.max.apply(null,nums):0)+1);
-        upsert("modelle",{id:newId(),baunr:n,name:"",projekt:pref("projekt")||pref("sProjekt"),flaechen:{}});renderModelle();
-      }})
-    ]));
-    var keys=baunrKeys();
-    if(!keys.length)root.appendChild(H("div",{class:"panel"},[H("p",{class:"hint",text:"Noch kein Modell angelegt."})]));
-    keys.forEach(function(k){
-      var m=modelOf(k),sum=H("div"),card=H("div",{class:"panel"});
-      card.appendChild(H("h2",{text:k+(m&&m.name?" · "+m.name:"")}));
+    var all=H("div",{class:"panel"},[
+      H("h2",{text:"Modelltypen und Flächen"}),
+      H("p",{class:"hint",text:"Pro Modelltyp (zum Beispiel DS Bow oder DS Excalibur) die Flächen der Bauteile in dm². Der Modelltyp ist der Projektname im Protokoll. Lagen sind symmetrisch aufgebaut: eine Lage über alles zählt oben und unten, also die doppelte Fläche."})
+    ]);
+    root.appendChild(all);
+    var typen=uniq(DATA.modelle.map(function(m){return m.name;}).concat(projekte(),DATA.protokolle.map(function(p){return p.projekt;})));
+    typen.forEach(function(t){
+      var m=modelOf(t),card=H("div",{class:"panel"});
+      card.appendChild(H("h2",{text:t}));
       if(m){
         if(!m.flaechen)m.flaechen={};
-        var ch=function(){m.updated=Date.now();save();fillSummary(sum,m.baunr);};
-        card.appendChild(fText("Baunummer",m,"baunr",{ph:"z. B. #1"},ch));
-        card.appendChild(fText("Bezeichnung",m,"name",{ph:"z. B. DS Bow Full DS"},ch));
-        card.appendChild(fText("Projekt",m,"projekt",{list:"dlProj",ph:"Projekt"},ch));
-        card.appendChild(H("datalist",{id:"dlProj"},projekte().map(function(v){return H("option",{value:v});})));
-        card.appendChild(H("h2",{text:"Flächen (dm²)",style:"margin-top:6px;font-size:15px"}));
+        var totEl=H("p",{class:"hint",text:""});
+        var upd=function(){var x=modelTotal(m);totEl.textContent=x>0?"Gesamtfläche: "+num.format(x)+" dm²":"";};
+        var ch=function(){m.updated=Date.now();save();upd();};
         var grid=H("div",{class:"two"});
-        MB.forEach(function(b){grid.appendChild(fText(b,m.flaechen,b,{type:"number",ph:"dm²"},ch));});
-        card.appendChild(grid);
+        MB.forEach(function(b){grid.appendChild(fText(b+" (dm²)",m.flaechen,b,{type:"number",ph:"dm²"},ch));});
+        card.appendChild(grid);card.appendChild(totEl);upd();
+        card.appendChild(confirmBtn("Flächen löschen","Sicher?",function(){DATA.modelle=DATA.modelle.filter(function(x){return x.id!==m.id;});save();renderModelle();}));
       }else{
-        card.appendChild(H("button",{type:"button",class:"ghost",text:"Modelldaten für "+k+" anlegen",onclick:function(){upsert("modelle",{id:newId(),baunr:k,name:"",projekt:"",flaechen:{}});renderModelle();}}));
+        card.appendChild(H("button",{type:"button",class:"ghost",text:"Flächen für "+t+" eintragen",onclick:function(){upsert("modelle",{id:newId(),name:t,flaechen:{}});renderModelle();}}));
       }
-      card.appendChild(H("h2",{text:"Zusammenfassung",style:"margin-top:14px;font-size:15px"}));
-      card.appendChild(sum);fillSummary(sum,k);
-      if(m)card.appendChild(confirmBtn("Modell löschen","Sicher?",function(){DATA.modelle=DATA.modelle.filter(function(x){return x.id!==m.id;});save();renderModelle();}));
       root.appendChild(card);
+    });
+    var nm=H("input",{type:"text",placeholder:"Neuer Modelltyp, z. B. DS Excalibur",autocomplete:"off"});
+    root.appendChild(H("div",{class:"panel"},[H("h2",{text:"Neuer Modelltyp"}),H("div",{class:"inline"},[nm,H("button",{type:"button",class:"ghost",text:"Anlegen",onclick:function(){var v=nm.value.trim();if(!v)return;if(!modelOf(v))upsert("modelle",{id:newId(),name:v,flaechen:{}});renderModelle();}})])]));
+    root.appendChild(H("h1",{text:"Zusammenfassung je Baunummer",style:"margin-top:10px;font-size:19px"}));
+    var keys=baunrKeys();
+    if(!keys.length)root.appendChild(H("div",{class:"panel"},[H("p",{class:"hint",text:"Noch keine Baunummer in Aufwand oder Protokollen."})]));
+    keys.forEach(function(k){
+      var sum=H("div");
+      root.appendChild(H("div",{class:"panel"},[H("h2",{text:k}),sum]));fillSummary(sum,k);
     });
   }
 
@@ -742,9 +749,10 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       q.journal.slice().sort(function(a,b){return a.t-b.t;}).forEach(function(n){jn.push([fmtDay(n.t),fmtTime(n.t),q.projekt||"",q.bauteil||"",n.text]);});
     });
     var sheets=[{name:"Kosten",rows:kosten},{name:"Stunden",rows:std},{name:"Zusammenfassung",rows:sum}];
-    if(baunrKeys().length){var mcx=matCosts(),mo=[["Baunummer","Bezeichnung","Projekt"].concat(MB.map(function(b){return "Fläche "+b+" dm²";}),["Fläche gesamt dm²","Stunden","Materialkosten EUR","Materialkosten EUR je dm²"])];
-      baunrKeys().forEach(function(k){var m=modelOf(k),g=mcx.out[k]||{tot:0},t=modelTotal(m);mo.push([k,m?m.name||"":"",m?m.projekt||"":""].concat(MB.map(function(b){return m&&m.flaechen?nz(m.flaechen[b]):"";}),[t||"",round2(hoursOf(k)),round2(g.tot),t>0?round2(g.tot/t):""]));});
-      sheets.push({name:"Modelle",rows:mo});}
+    if(DATA.modelle.length)sheets.push({name:"Modelltypen",rows:[["Modelltyp"].concat(MB.map(function(b){return "Fläche "+b+" dm²";}),["Fläche gesamt dm²"])].concat(DATA.modelle.map(function(m){return [m.name||""].concat(MB.map(function(b){return m.flaechen?nz(m.flaechen[b]):"";}),[modelTotal(m)||""]);}))});
+    if(baunrKeys().length){var mcx=matCosts(),bn=[["Baunummer","Modelltyp","Fläche gesamt dm²","Stunden","Materialkosten EUR","Materialkosten EUR je dm²"]];
+      baunrKeys().forEach(function(k){var ty=typOf(k),t=modelTotal(modelOf(ty)),g=mcx.out[k]||{tot:0};bn.push([k,ty,t||"",round2(hoursOf(k)),round2(g.tot),t>0?round2(g.tot/t):""]);});
+      sheets.push({name:"Baunummern",rows:bn});}
     if(DATA.preise.length)sheets.push({name:"Materialpreise",rows:[["Material","Einheit","Preis EUR je Einheit"]].concat(DATA.preise.map(function(r){return [r.name,r.einheit,Number(r.preis)||0];}))});
     if(DATA.protokolle.length)sheets.push({name:"Protokolle",rows:pr},{name:"Laminat",rows:lg},{name:"Harz",rows:hz},{name:"Journal",rows:jn});
     var blob=buildXlsx(sheets);
