@@ -563,12 +563,13 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       DATA.stunden.forEach(function(r){if(r.projekt===p)h+=Number(r.stunden)||0;});if(h>0)sum.push([p,"Aufwand in Stunden",round2(h)]);
       sum.push([]);
     });
-    var pr=[["Datum","Projekt","Variante","Bauteil","Bearbeiter","Soll Gewicht g","Ist Gewicht g","Aufwand h","Auffälligkeiten"]],
+    normAll();
+    var pr=[["Datum","Projekt","Baunummer","Ausführung","Bauteil","Bearbeiter","Soll Gewicht g","Ist Gewicht g","Aufwand h","Auffälligkeiten"]],
         lg=[["Datum","Projekt","Bauteil","Lage","Gewebetyp","Hersteller / Lieferant","Fasermaterial","Grammatur","Gewicht g","Ausrichtung","Bereich","Bemerkung"]],
         hz=[["Datum","Projekt","Bauteil","Ansatz","Harz","Härter","Harz g","Härter g","Mischverhältnis","Raumtemperatur °C","Start","Topfzeit min"]],
         jn=[["Datum","Uhrzeit","Projekt","Bauteil","Notiz"]];
     DATA.protokolle.slice().sort(function(a,b){return (a.datum||"")<(b.datum||"")?-1:1;}).forEach(function(q){
-      pr.push([q.datum||"",q.projekt||"",q.variante||"",q.bauteil||"",q.bearbeiter||"",nz(q.gewSoll),nz(q.gewIst),nz(q.aufwand),q.auff||""]);
+      pr.push([q.datum||"",q.projekt||"",q.baunr||"",q.variante||"",q.bauteil||"",q.bearbeiter||"",nz(q.gewSoll),nz(q.gewIst),nz(q.aufwand),q.auff||""]);
       q.lagen.forEach(function(l){lg.push([q.datum||"",q.projekt||"",q.bauteil||"",l.nr,l.gewebe||"",l.hersteller||"",l.faser||"",l.gramm||"",nz(l.gewicht),l.ausr||"",l.bereich||"",l.bemerkung||""]);});
       q.ansaetze.forEach(function(a,i){hz.push([q.datum||"",q.projekt||"",q.bauteil||"",i+1,a.harz||"",a.haerter||"",nz(a.harzG),nz(a.haerterG),a.verh||"",nz(a.temp),fmtTime(a.start),a.min||""]);});
       q.journal.slice().sort(function(a,b){return a.t-b.t;}).forEach(function(n){jn.push([fmtDay(n.t),fmtTime(n.t),q.projekt||"",q.bauteil||"",n.text]);});
@@ -618,14 +619,15 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     ausr:["0° unidirektional","45° diagonal","0°/90°"],
     harz:["Harz L","HP-E28L","HP-E55L","BPR-135 G3","Epoxydharz HT 2"],
     haerter:["S","L","CL","GL1","GL2","HT1","HT2","HP-Härter","BPH-137GF"],
-    variante:["#1 Full DS","#2 DS light"],
+    variante:["Full DS","DS light"],
     bauteil:["Außenflügel","Innenflügel","Leitwerk"]
   };
   /* Topfzeit in Minuten und Härteranteil je 100 Teile Harz, nach Herstellerangaben */
   var HARZ_INFO={"Harz L|S":[15,40],"Harz L|L":[40,40],"Harz L|CL":[60,30],"Harz L|GL1":[30,30],"Harz L|GL2":[210,30],
     "Epoxydharz HT 2|HT2":[45,48],"HP-E28L|HP-Härter":[28,40],"HP-E55L|HP-Härter":[55,40],"BPR-135 G3|BPH-137GF":[120,45]};
-  var SOLL={"#1 Full DS|Außenflügel":650,"#1 Full DS|Innenflügel":1700,"#1 Full DS|Leitwerk":100,
-    "#2 DS light|Außenflügel":550,"#2 DS light|Innenflügel":1400,"#2 DS light|Leitwerk":110};
+  var SOLL={"Full DS|Außenflügel":650,"Full DS|Innenflügel":1700,"Full DS|Leitwerk":100,
+    "DS light|Außenflügel":550,"DS light|Innenflügel":1400,"DS light|Leitwerk":110};
+  function normAll(){var ch=false;DATA.protokolle.forEach(function(p){if(p.baunr===undefined)p.baunr="";var m=/^(#\s*\d+)\s*(.*)$/.exec(p.variante||"");if(m){p.baunr=p.baunr||m[1].replace(/\s+/g,"");p.variante=m[2];ch=true;}});if(ch)save();}
   var protoId=null,draftLage={},draftAnsatz={},saveTimer=null;
 
   function H(tag,props,kids){
@@ -693,12 +695,13 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
 
   function renderProtoView(){
+    normAll();
     var root=$("protoRoot");root.textContent="";
     var p=protoId?getP(protoId):null;
     if(!p){protoId=null;listView(root);}else editor(root,p);
   }
   function newProto(){
-    var p={id:newId(),datum:today(),projekt:pref("projekt")||pref("sProjekt"),variante:"",bauteil:"",bearbeiter:pref("person"),
+    var p={id:newId(),datum:today(),projekt:pref("projekt")||pref("sProjekt"),baunr:"",variante:"",bauteil:"",bearbeiter:pref("person"),
       lagen:[],ansaetze:[],journal:[],gewSoll:"",gewIst:"",aufwand:"",auff:"",updated:Date.now()};
     DATA.protokolle.push(p);save();protoId=p.id;renderProtoView();window.scrollTo(0,0);
   }
@@ -713,7 +716,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     list.forEach(function(p){
       var it=H("div",{class:"item"});
       var l=H("div",{class:"l"},[
-        H("div",{class:"t",text:[p.bauteil||"Bauteil offen",p.variante].filter(Boolean).join(" · ")}),
+        H("div",{class:"t",text:[p.bauteil||"Bauteil offen",[p.baunr,p.variante].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}),
         H("div",{class:"s",text:[fmtDate(p.datum),p.projekt,p.lagen.length+" Lagen",p.journal.length+" Notizen"].filter(Boolean).join(" · ")})
       ]);
       it.appendChild(l);
@@ -725,7 +728,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
 
   function editor(root,p){
-    var title=H("h2",{text:[p.bauteil||"Bauteil",p.variante].filter(Boolean).join(" · ")});
+    var title=H("h2",{text:[p.bauteil||"Bauteil",[p.baunr,p.variante].filter(Boolean).join(" ")].filter(Boolean).join(" · ")});
     root.appendChild(H("button",{type:"button",class:"ghost",text:"← Zur Liste",onclick:function(){flush();protoId=null;renderProtoView();window.scrollTo(0,0);}}));
 
     /* Kopfdaten */
@@ -740,7 +743,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
       title,dlP,dlN,
       fText("Projekt",p,"projekt",{list:"dlProj",ph:"Projekt"},t),
-      fSelect("Variante",PE.variante,p,"variante",sollAuto),
+      fText("Baunummer des Modells",p,"baunr",{ph:"z. B. #1"},t),
+      fSelect("Ausführung",PE.variante,p,"variante",sollAuto),
       fSelect("Bauteil",PE.bauteil,p,"bauteil",sollAuto),
       fText("Datum",p,"datum",{type:"date"},t),
       fText("Bearbeiter",p,"bearbeiter",{list:"dlPers",ph:"Name"},t)
