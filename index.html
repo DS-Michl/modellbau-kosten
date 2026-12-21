@@ -414,11 +414,11 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       var ab=el("div");ab.appendChild(be);ab.appendChild(bd);l.appendChild(ab);it.appendChild(l);it.appendChild(el("div",num.format(Number(r.stunden)||0)+" h","r"));list.appendChild(it);
     });
     if(!rows.length)list.appendChild(el("p","Noch kein Aufwand erfasst.","hint"));
-    var per={},tot=0;rows.forEach(function(r){var h=Number(r.stunden)||0;tot+=h;var k=r.person||"ohne Name";per[k]=(per[k]||0)+h;});
-    $("hoursSum").textContent=rows.length?"Gesamt "+num.format(tot)+" Stunden":"";
+    var per={},tot=0;rows.concat(DATA.extras.filter(function(r){return Number(r.stunden)>0;})).forEach(function(r){var h=Number(r.stunden)||0;tot+=h;var k=r.person||"ohne Name";per[k]=(per[k]||0)+h;});
+    $("hoursSum").textContent=(rows.length||tot)?"Gesamt "+num.format(tot)+" Stunden":"";
     var ov=$("hoursOverview");ov.textContent="";
     Object.keys(per).sort().forEach(function(k){var r=el("div",undefined,"row");r.appendChild(el("span",k));r.appendChild(el("span",num.format(per[k])+" h"));ov.appendChild(r);});
-    if(!rows.length)ov.appendChild(el("p","Noch kein Aufwand erfasst.","hint"));
+    if(!rows.length&&!tot)ov.appendChild(el("p","Noch kein Aufwand erfasst.","hint"));
     else{var rt=el("div",undefined,"row");rt.style.fontWeight="700";rt.appendChild(el("span","Gesamt"));rt.appendChild(el("span",num.format(tot)+" h"));ov.appendChild(rt);}
   }
   function renderTiles(){
@@ -554,7 +554,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     var k=uniq(DATA.protokolle.map(function(p){return p.baunr;}).concat(DATA.stunden.map(function(r){return r.baunr;}),DATA.extras.map(function(r){return r.baunr;})));
     return k.sort(function(a,b){return a.localeCompare(b,"de",{numeric:true});});
   }
-  function hoursOf(baunr){var n=nkey(baunr),t=0;DATA.stunden.forEach(function(r){if(nkey(r.baunr)===n)t+=Number(r.stunden)||0;});return t;}
+  function hoursOf(baunr){var n=nkey(baunr),t=0;DATA.stunden.forEach(function(r){if(nkey(r.baunr)===n)t+=Number(r.stunden)||0;});DATA.extras.forEach(function(r){if(nkey(r.baunr)===n)t+=Number(r.stunden)||0;});return t;}
   function typOf(baunr){
     var n=nkey(baunr),p=DATA.protokolle.filter(function(x){return nkey(x.baunr)===n&&x.projekt;})[0];
     if(p)return p.projekt;
@@ -582,6 +582,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     toggle("Aufwand",num.format(hoursOf(baunr))+" h",false,function(det){
       var n=nkey(baunr),per={};
       DATA.stunden.forEach(function(r){if(nkey(r.baunr)===n){var k=r.person||"ohne Name";(per[k]=per[k]||[]).push(r);}});
+      DATA.extras.forEach(function(r){if(nkey(r.baunr)===n&&Number(r.stunden)>0){var k=r.person||"ohne Name";(per[k]=per[k]||[]).push({datum:r.datum,bereich:"Extra",taetigkeit:r.name,stunden:r.stunden,updated:r.updated});}});
       var ks=Object.keys(per).sort();
       if(!ks.length)det.appendChild(H("p",{class:"hint",text:"Noch kein Aufwand für diese Baunummer."}));
       ks.forEach(function(k){
@@ -603,7 +604,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         sub(det,p.t,num.format(p.v)+" €",true);
       });
     });
-    if(ex.length)toggle("Extras (Ausrüstung)",num.format(exE)+" €"+(exH?" · "+num.format(exH)+" h":""),true,function(det){
+    if(ex.length)toggle("Extras (Ausrüstung)",num.format(exE)+" €",true,function(det){
       ex.forEach(function(r){sub(det,r.name||"Extra",num.format(Number(r.betrag)||0)+" €"+(Number(r.stunden)?" · "+num.format(Number(r.stunden))+" h":""),true);});
     });
     if(ex.length&&g.tot>0)row("Material und Extras zusammen",num.format(g.tot+exE)+" €",true);
@@ -622,10 +623,11 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     var fn=H("input",{type:"text",placeholder:"Bezeichnung, z. B. Servos, Akku, Motor",autocomplete:"off"});
     var fb=H("input",{type:"number",inputmode:"decimal",step:"0.01",placeholder:"Betrag €"});
     var fh=H("input",{type:"number",inputmode:"decimal",step:"0.25",placeholder:"Stunden (optional)"});
+    var fp=H("input",{type:"text",placeholder:"Wer (bei Stunden)",autocomplete:"off"});fp.value=pref("person")||"";
     var fm=H("input",{type:"text",placeholder:"Bemerkung (optional)",autocomplete:"off"});
     var bs=H("button",{type:"button",class:"ghost",text:"Extra hinzufügen"});
     var bc=H("button",{type:"button",class:"ghost",text:"Abbrechen"});bc.hidden=true;
-    function reset(){editExtra=null;fn.value=fb.value=fh.value=fm.value="";bs.textContent="Extra hinzufügen";bc.hidden=true;}
+    function reset(){editExtra=null;fn.value=fb.value=fh.value=fm.value="";fp.value=pref("person")||"";bs.textContent="Extra hinzufügen";bc.hidden=true;}
     function paint(){
       list.textContent="";
       DATA.extras.filter(function(r){return nkey(r.baunr)===nkey(baunr);}).forEach(function(r){
@@ -633,7 +635,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         l.appendChild(el("div",r.name||"Extra","t"));
         if(r.bemerkung)l.appendChild(el("div",r.bemerkung,"s"));
         var be=el("button","Bearbeiten","link");be.type="button";
-        be.addEventListener("click",function(){editExtra=r.id;fn.value=r.name||"";fb.value=r.betrag||"";fh.value=r.stunden||"";fm.value=r.bemerkung||"";bs.textContent="Änderung speichern";bc.hidden=false;fn.focus();});
+        be.addEventListener("click",function(){editExtra=r.id;fn.value=r.name||"";fb.value=r.betrag||"";fh.value=r.stunden||"";fp.value=r.person||"";fm.value=r.bemerkung||"";bs.textContent="Änderung speichern";bc.hidden=false;fn.focus();});
         var bd=el("button","Löschen","link danger");bd.type="button";
         bd.addEventListener("click",function(){removeRow("extras",r.id,"Extra "+(r.name||""));});
         var ab=el("div");ab.appendChild(be);ab.appendChild(bd);l.appendChild(ab);it.appendChild(l);
@@ -646,10 +648,10 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       if(!n){setStatus("Bitte eine Bezeichnung angeben.");return;}
       if(!(isFinite(b)||isFinite(h))){setStatus("Bitte Betrag oder Stunden angeben.");return;}
       var ex=DATA.extras.filter(function(r){return r.id===editExtra;})[0];
-      if(upsert("extras",{id:ex?ex.id:newId(),baunr:baunr,name:n,betrag:isFinite(b)?b:0,stunden:isFinite(h)?h:0,bemerkung:fm.value.trim()})){setStatus("Extra gespeichert: "+n+".");reset();renderModelle();}
+      if(upsert("extras",{id:ex?ex.id:newId(),baunr:baunr,name:n,betrag:isFinite(b)?b:0,stunden:isFinite(h)?h:0,person:isFinite(h)&&h>0?fp.value.trim():"",datum:(ex&&ex.datum)||today(),bemerkung:fm.value.trim()})){setStatus("Extra gespeichert: "+n+".");reset();renderModelle();}
     });
     bc.addEventListener("click",reset);
-    box.appendChild(H("div",{class:"two"},[fn,fb]));box.appendChild(H("div",{class:"two",style:"margin-top:8px"},[fh,fm]));
+    box.appendChild(H("div",{class:"two"},[fn,fb]));box.appendChild(H("div",{class:"two",style:"margin-top:8px"},[fh,fp]));box.appendChild(H("div",{style:"margin-top:8px"},[fm]));
     box.appendChild(H("div",{class:"inline",style:"margin-top:8px"},[bs,bc]));
     paint();return box;
   }
@@ -859,7 +861,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     if(baunrKeys().length){var mcx=matCosts(),bn=[["Baunummer","Modelltyp","Fläche gesamt dm²","Stunden","Materialkosten EUR","Materialkosten EUR je dm²"]];
       baunrKeys().forEach(function(k){var ty=typOf(k),t=modelTotal(modelOf(ty)),g=mcx.out[k]||{tot:0};bn.push([k,ty,t||"",round2(hoursOf(k)),round2(g.tot),t>0?round2(g.tot/t):""]);});
       sheets.push({name:"Baunummern",rows:bn});}
-    if(DATA.extras.length)sheets.push({name:"Extras",rows:[["Baunummer","Bezeichnung","Betrag EUR","Stunden","Bemerkung"]].concat(DATA.extras.map(function(r){return [r.baunr||"",r.name||"",Number(r.betrag)||0,Number(r.stunden)||0,r.bemerkung||""];}))});
+    if(DATA.extras.length)sheets.push({name:"Extras",rows:[["Baunummer","Bezeichnung","Betrag EUR","Stunden","Bemerkung","Person"]].concat(DATA.extras.map(function(r){return [r.baunr||"",r.name||"",Number(r.betrag)||0,Number(r.stunden)||0,r.bemerkung||"",r.person||""];}))});
     if(DATA.preise.length)sheets.push({name:"Materialpreise",rows:[["Material","Einheit","Preis EUR je Einheit"]].concat(DATA.preise.map(function(r){return [r.name,r.einheit,Number(r.preis)||0];}))});
     if(DATA.protokolle.length)sheets.push({name:"Protokolle",rows:pr},{name:"Laminat",rows:lg},{name:"Harz",rows:hz},{name:"Journal",rows:jn});
     var blob=buildXlsx(sheets);
