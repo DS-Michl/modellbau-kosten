@@ -291,7 +291,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 (function(){
   "use strict";
   var KEY="modellbau_kosten_v1";
-  var DATA={posten:[],stunden:[],budgets:{},protokolle:[],preise:[],modelle:[]};
+  var DATA={posten:[],stunden:[],budgets:{},protokolle:[],preise:[],modelle:[],extras:[]};
   var editId=null;
   var eur=new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
   var num=new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -313,7 +313,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 
   /* Speicher: alles liegt in localStorage dieses Browsers. */
   function load(){
-    try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);DATA.posten=d.posten||[];DATA.stunden=d.stunden||[];DATA.budgets=d.budgets||{};DATA.protokolle=d.protokolle||[];DATA.preise=d.preise||[];DATA.modelle=d.modelle||[];}}
+    try{var raw=localStorage.getItem(KEY);if(raw){var d=JSON.parse(raw);DATA.posten=d.posten||[];DATA.stunden=d.stunden||[];DATA.budgets=d.budgets||{};DATA.protokolle=d.protokolle||[];DATA.preise=d.preise||[];DATA.modelle=d.modelle||[];DATA.extras=d.extras||[];}}
     catch(e){setStatus("Gespeicherte Daten konnten nicht gelesen werden.");}
   }
   function save(){
@@ -551,7 +551,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   }
   /* Modelltypen (Flächen) und Zusammenfassung je Baunummer */
   function baunrKeys(){
-    var k=uniq(DATA.protokolle.map(function(p){return p.baunr;}).concat(DATA.stunden.map(function(r){return r.baunr;})));
+    var k=uniq(DATA.protokolle.map(function(p){return p.baunr;}).concat(DATA.stunden.map(function(r){return r.baunr;}),DATA.extras.map(function(r){return r.baunr;})));
     return k.sort(function(a,b){return a.localeCompare(b,"de",{numeric:true});});
   }
   function hoursOf(baunr){var n=nkey(baunr),t=0;DATA.stunden.forEach(function(r){if(nkey(r.baunr)===n)t+=Number(r.stunden)||0;});return t;}
@@ -592,6 +592,8 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         });
       });
     });
+    var ex=DATA.extras.filter(function(r){return nkey(r.baunr)===nkey(baunr);}),exE=0,exH=0;
+    ex.forEach(function(r){exE+=Number(r.betrag)||0;exH+=Number(r.stunden)||0;});
     toggle("Materialkosten (berechnet)",num.format(g.tot)+" €",true,function(det){
       var ps=(g.posten||[]).slice().sort(function(a,b){return a.d.localeCompare(b.d,"de");});
       if(!ps.length)det.appendChild(H("p",{class:"hint",text:"Noch keine berechneten Posten."}));
@@ -601,12 +603,55 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         sub(det,p.t,num.format(p.v)+" €",true);
       });
     });
+    if(ex.length)toggle("Extras (Ausrüstung)",num.format(exE)+" €"+(exH?" · "+num.format(exH)+" h":""),true,function(det){
+      ex.forEach(function(r){sub(det,r.name||"Extra",num.format(Number(r.betrag)||0)+" €"+(Number(r.stunden)?" · "+num.format(Number(r.stunden))+" h":""),true);});
+    });
+    if(ex.length&&g.tot>0)row("Material und Extras zusammen",num.format(g.tot+exE)+" €",true);
     if(tot>0&&g.tot>0)row("Materialkosten je dm² Bauteilfläche",num.format(g.tot/tot)+" €");
     Object.keys(g.det).sort().forEach(function(d){var q=row(d,num.format(g.det[d])+" €");q.style.paddingLeft="12px";q.style.fontSize="14px";});
     if(g.offen){
       box.appendChild(H("p",{class:"hint",text:g.offen+" Position"+(g.offen>1?"en":"")+" nicht eingerechnet:"}));
       g.liste.forEach(function(t){box.appendChild(H("p",{class:"hint",style:"margin:2px 0",text:"· "+t}));});
     }
+  }
+  var editExtra=null;
+  function extrasUI(baunr){
+    var box=H("div",{class:"panel",style:"margin-top:8px"});
+    box.appendChild(H("h2",{text:"Extras / Ausrüstung "+baunr,style:"font-size:16px"}));
+    var list=H("div");box.appendChild(list);
+    var fn=H("input",{type:"text",placeholder:"Bezeichnung, z. B. Servos, Akku, Motor",autocomplete:"off"});
+    var fb=H("input",{type:"number",inputmode:"decimal",step:"0.01",placeholder:"Betrag €"});
+    var fh=H("input",{type:"number",inputmode:"decimal",step:"0.25",placeholder:"Stunden (optional)"});
+    var fm=H("input",{type:"text",placeholder:"Bemerkung (optional)",autocomplete:"off"});
+    var bs=H("button",{type:"button",class:"ghost",text:"Extra hinzufügen"});
+    var bc=H("button",{type:"button",class:"ghost",text:"Abbrechen"});bc.hidden=true;
+    function reset(){editExtra=null;fn.value=fb.value=fh.value=fm.value="";bs.textContent="Extra hinzufügen";bc.hidden=true;}
+    function paint(){
+      list.textContent="";
+      DATA.extras.filter(function(r){return nkey(r.baunr)===nkey(baunr);}).forEach(function(r){
+        var it=el("div",undefined,"item"),l=el("div",undefined,"l");
+        l.appendChild(el("div",r.name||"Extra","t"));
+        if(r.bemerkung)l.appendChild(el("div",r.bemerkung,"s"));
+        var be=el("button","Bearbeiten","link");be.type="button";
+        be.addEventListener("click",function(){editExtra=r.id;fn.value=r.name||"";fb.value=r.betrag||"";fh.value=r.stunden||"";fm.value=r.bemerkung||"";bs.textContent="Änderung speichern";bc.hidden=false;fn.focus();});
+        var bd=el("button","Löschen","link danger");bd.type="button";
+        bd.addEventListener("click",function(){removeRow("extras",r.id,"Extra "+(r.name||""));});
+        var ab=el("div");ab.appendChild(be);ab.appendChild(bd);l.appendChild(ab);it.appendChild(l);
+        it.appendChild(el("div",num.format(Number(r.betrag)||0)+" €"+(Number(r.stunden)?" · "+num.format(Number(r.stunden))+" h":""),"r"));
+        list.appendChild(it);
+      });
+    }
+    bs.addEventListener("click",function(){
+      var n=fn.value.trim(),b=parseFloat(String(fb.value).replace(",",".")),h=parseFloat(String(fh.value).replace(",","."));
+      if(!n){setStatus("Bitte eine Bezeichnung angeben.");return;}
+      if(!(isFinite(b)||isFinite(h))){setStatus("Bitte Betrag oder Stunden angeben.");return;}
+      var ex=DATA.extras.filter(function(r){return r.id===editExtra;})[0];
+      if(upsert("extras",{id:ex?ex.id:newId(),baunr:baunr,name:n,betrag:isFinite(b)?b:0,stunden:isFinite(h)?h:0,bemerkung:fm.value.trim()})){setStatus("Extra gespeichert: "+n+".");reset();renderModelle();}
+    });
+    bc.addEventListener("click",reset);
+    box.appendChild(H("div",{class:"two"},[fn,fb]));box.appendChild(H("div",{class:"two",style:"margin-top:8px"},[fh,fm]));
+    box.appendChild(H("div",{class:"inline",style:"margin-top:8px"},[bs,bc]));
+    paint();return box;
   }
   function renderModelle(){
     var root=$("modelleRoot");if(!root)return;root.textContent="";
@@ -640,7 +685,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     if(!keys.length)root.appendChild(H("div",{class:"panel"},[H("p",{class:"hint",text:"Noch keine Baunummer in Aufwand oder Protokollen."})]));
     keys.forEach(function(k){
       var sum=H("div");
-      root.appendChild(H("div",{class:"panel"},[H("h2",{text:k}),sum]));fillSummary(sum,k);
+      root.appendChild(H("div",{class:"panel"},[H("h2",{text:k}),sum]));fillSummary(sum,k);root.appendChild(extrasUI(k));
     });
   }
 
@@ -814,6 +859,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     if(baunrKeys().length){var mcx=matCosts(),bn=[["Baunummer","Modelltyp","Fläche gesamt dm²","Stunden","Materialkosten EUR","Materialkosten EUR je dm²"]];
       baunrKeys().forEach(function(k){var ty=typOf(k),t=modelTotal(modelOf(ty)),g=mcx.out[k]||{tot:0};bn.push([k,ty,t||"",round2(hoursOf(k)),round2(g.tot),t>0?round2(g.tot/t):""]);});
       sheets.push({name:"Baunummern",rows:bn});}
+    if(DATA.extras.length)sheets.push({name:"Extras",rows:[["Baunummer","Bezeichnung","Betrag EUR","Stunden","Bemerkung"]].concat(DATA.extras.map(function(r){return [r.baunr||"",r.name||"",Number(r.betrag)||0,Number(r.stunden)||0,r.bemerkung||""];}))});
     if(DATA.preise.length)sheets.push({name:"Materialpreise",rows:[["Material","Einheit","Preis EUR je Einheit"]].concat(DATA.preise.map(function(r){return [r.name,r.einheit,Number(r.preis)||0];}))});
     if(DATA.protokolle.length)sheets.push({name:"Protokolle",rows:pr},{name:"Laminat",rows:lg},{name:"Harz",rows:hz},{name:"Journal",rows:jn});
     var blob=buildXlsx(sheets);
@@ -822,7 +868,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 
   /* Datensicherung und Abgleich */
   $("backupBtn").addEventListener("click",function(){
-    var blob=new Blob([JSON.stringify({app:"modellbau-kosten",version:1,exportiert:new Date().toISOString(),posten:DATA.posten,stunden:DATA.stunden,budgets:DATA.budgets,protokolle:DATA.protokolle,preise:DATA.preise,modelle:DATA.modelle},null,1)],{type:"application/json"});
+    var blob=new Blob([JSON.stringify({app:"modellbau-kosten",version:1,exportiert:new Date().toISOString(),posten:DATA.posten,stunden:DATA.stunden,budgets:DATA.budgets,protokolle:DATA.protokolle,preise:DATA.preise,modelle:DATA.modelle,extras:DATA.extras},null,1)],{type:"application/json"});
     shareOrSave(blob,"Modellbau-Datensicherung "+today()+".json","Datensicherung erstellt.");
   });
   $("importBtn").addEventListener("click",function(){$("importFile").click();});
@@ -832,9 +878,9 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     rd.onload=function(){
       try{
         var d=JSON.parse(rd.result);
-        if(!d||(!Array.isArray(d.posten)&&!Array.isArray(d.stunden)&&!Array.isArray(d.protokolle)&&!Array.isArray(d.preise)&&!Array.isArray(d.modelle)))throw new Error("Keine Datensicherung dieser App.");
+        if(!d||(!Array.isArray(d.posten)&&!Array.isArray(d.stunden)&&!Array.isArray(d.protokolle)&&!Array.isArray(d.preise)&&!Array.isArray(d.modelle)&&!Array.isArray(d.extras)))throw new Error("Keine Datensicherung dieser App.");
         var added=0,changed=0;
-        ["posten","stunden","protokolle","preise","modelle"].forEach(function(col){
+        ["posten","stunden","protokolle","preise","modelle","extras"].forEach(function(col){
           (d[col]||[]).forEach(function(row){
             if(!row||!row.id)return;
             var i=DATA[col].findIndex(function(r){return r.id===row.id;});
