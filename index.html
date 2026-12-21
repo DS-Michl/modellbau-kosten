@@ -834,7 +834,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     var kosten=[["Datum","Projekt","Bereich","Händler","Beschreibung","Kategorie","Betrag EUR","Bezahlt von","Geschätzt"]].concat(
       DATA.posten.slice().sort(sortDesc).map(function(r){return [r.datum||"",r.projekt||"",r.bereich||"",r.haendler||"",r.beschreibung||"",r.kategorie||"",Number(r.betrag)||0,r.bezahltVon||"",r.geschaetzt?"ja":""];}));
     var std=[["Datum","Person","Projekt","Bereich","Baunummer","Bauteil","Tätigkeit","Stunden"]].concat(
-      DATA.stunden.slice().sort(sortDesc).map(function(r){return [r.datum||"",r.person||"",r.projekt||"",r.bereich||"",r.baunr||"",r.bauteil||"",r.taetigkeit||"",Number(r.stunden)||0];}));
+      DATA.stunden.slice().sort(sortDesc).map(function(r){return [r.datum||"",r.person||"",r.projekt||"",r.bereich||"",r.baunr||"",r.bauteil||"",r.taetigkeit||"",Number(r.stunden)||0];}).concat(DATA.extras.filter(function(r){return Number(r.stunden)>0;}).map(function(r){return [r.datum||"",r.person||"",typOf(r.baunr),"Extra",r.baunr||"","","Extra: "+(r.name||""),Number(r.stunden)||0];})));
     var sum=[["Projekt","Bereich","Summe EUR"]];
     projekte().forEach(function(p){
       var per={},tot=0,h=0;
@@ -842,7 +842,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       Object.keys(per).sort().forEach(function(k){sum.push([p,k,round2(per[k])]);});
       sum.push([p,"Gesamt",round2(tot)]);
       var bud=Number(DATA.budgets[slug(p)])||0;if(bud>0)sum.push([p,"Budget",bud]);
-      DATA.stunden.forEach(function(r){if(r.projekt===p)h+=Number(r.stunden)||0;});if(h>0)sum.push([p,"Aufwand in Stunden",round2(h)]);
+      DATA.stunden.forEach(function(r){if(r.projekt===p)h+=Number(r.stunden)||0;});DATA.extras.forEach(function(r){if(typOf(r.baunr)===p)h+=Number(r.stunden)||0;});if(h>0)sum.push([p,"Aufwand in Stunden",round2(h)]);
       sum.push([]);
     });
     normAll();
