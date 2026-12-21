@@ -184,7 +184,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       <button type="button" class="ghost" id="sCancel" hidden style="margin-top:8px">Bearbeiten abbrechen</button>
     </div>
     <div class="panel" style="margin-top:14px">
-      <h2>Zuletzt erfasst</h2>
+      <h2>Alle Einträge</h2>
       <div id="stundenList"></div>
       <p class="hint" id="hoursSum"></p>
     </div>
@@ -393,11 +393,12 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     $("sumShown").textContent=num.format(sum);
   }
   var editStd=null;
+  var dupSig="";
   function endEditStd(){editStd=null;$("sSave").textContent="Aufwand speichern";$("sCancel").hidden=true;}
   function renderStunden(){
     var list=$("stundenList");list.textContent="";
     var rows=DATA.stunden.slice().sort(sortDesc);
-    rows.slice(0,10).forEach(function(r){
+    rows.forEach(function(r){
       var it=el("div",undefined,"item"),l=el("div",undefined,"l");
       l.appendChild(el("div",r.taetigkeit||(r.bauteil?"Aufwand pauschal":"Aufwand"),"t"));
       l.appendChild(el("div",[fmtDate(r.datum),r.person,r.projekt,r.bereich,r.baunr,r.bauteil].filter(Boolean).join(" · "),"s"));
@@ -628,6 +629,12 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     if(!isFinite(h)||h<=0){setStatus("Bitte Stunden angeben.");return;}
     if(!person||!proj){setStatus("Bitte Person und Projekt angeben.");return;}
     var data={id:editStd||newId(),datum:$("sDatum").value||today(),person:person,projekt:proj,bereich:$("sBereich").value.trim(),bauteil:$("sBauteil").value.trim(),baunr:$("sBaunr").value.trim(),stunden:h,taetigkeit:$("sTaetigkeit").value.trim()};
+    if(!editStd){
+      var sig=[data.datum,person,proj,data.bereich,data.bauteil,data.baunr,h].join("|");
+      var dup=DATA.stunden.some(function(r){return [r.datum,r.person,r.projekt,r.bereich||"",r.bauteil||"",r.baunr||"",Number(r.stunden)].join("|")===sig;});
+      if(dup&&dupSig!==sig){dupSig=sig;setStatus("Achtung: Diesen Eintrag gibt es schon (gleiches Datum, Person, Bereich, Bauteil, Stunden). Nochmal Speichern, wenn er trotzdem doppelt gewollt ist.");return;}
+    }
+    dupSig="";
     pref("person",person);pref("sProjekt",proj);pref("sBereich",data.bereich);
     if(upsert("stunden",data)){setStatus("Aufwand gespeichert: "+num.format(h)+" Stunden.");endEditStd();$("sStunden").value="";$("sTaetigkeit").value="";$("sBauteil").value="";renderAll();}
   });
