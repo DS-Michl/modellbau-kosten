@@ -238,12 +238,12 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       <div class="field"><span>Material</span>
         <input type="text" id="mName" list="dlMat" placeholder="z. B. CFK 160 g, Harz L, Härter CL" autocomplete="off"><datalist id="dlMat"></datalist></div>
       <div class="two">
-        <div class="field"><span>Einheit</span><select id="mUnit"><option>m²</option><option>g</option><option>kg</option></select></div>
+        <div class="field"><span>Einheit</span><select id="mUnit"><option>m²</option><option>m</option><option>g</option><option>kg</option></select></div>
         <div class="field"><span>Preis in EUR je Einheit</span><input type="number" id="mPreis" step="any" min="0" inputmode="decimal" placeholder="z. B. 0,12"></div>
       </div>
       <button type="button" class="big" id="mSave">Preis speichern</button>
       <div id="mList" style="margin-top:10px"></div>
-      <p class="hint">Gewebe: Faser, Grammatur und optional Gewebetyp als Namen, z. B. „CFK 160 g“ oder „CFK 160 g Leinen“. Harz und Härter mit ihrem Namen, z. B. „Harz L“ und „CL“. Der genauere Name gilt zuerst. Gewebe rechnet am genauesten mit Preis je m², weil dann die Fläche aus den Modelldaten zählt. Harz und Härter mit Preis je g oder kg.</p>
+      <p class="hint">Gewebe: Faser, Grammatur und optional Gewebetyp als Namen, z. B. „CFK 160 g“ oder „CFK 160 g Leinen“. Harz und Härter mit ihrem Namen, z. B. „Harz L“ und „CL“. Der genauere Name gilt zuerst. Gewebe rechnet am genauesten mit Preis je m², weil dann die Fläche aus den Modelldaten zählt. Harz und Härter mit Preis je g oder kg. Schlauch und Band: Preis je Meter (m) mit Namen wie „GFK Schlauch“ oder „UD Band“, bei Bedarf mit Breite, z. B. „CFK UD Band 20 mm“. Die Länge trägst du bei der Lage ein.</p>
     </div>
   </section>
 
@@ -350,7 +350,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     });
     var r=el("button","0","chip");r.type="button";r.addEventListener("click",function(){$("sStunden").value="";});box.appendChild(r);
   }
-  var BAUTEILE=["Außenflügel","Innenflügel","Rumpf","Seitenleitwerk","Höhenleitwerk"];
+  var BAUTEILE=["Außenflügel","Innenflügel","Rumpf","Seitenleitwerk","Höhenleitwerk","Steg Außenflügel","Steg Innenflügel"];
   function bauteile(){return uniq(BAUTEILE.concat(DATA.stunden.map(function(r){return r.bauteil;})));}
   function baunrs(){return uniq(DATA.stunden.map(function(r){return r.baunr;}).concat(DATA.protokolle.map(function(r){return r.baunr;})));}
   function paintChips(){
@@ -487,6 +487,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   /* Lagen sind symmetrisch aufgebaut: eine Lage über alles zählt oben und unten, also doppelte Bauteilfläche */
   function lageFlaeche(p,l){
     var v=pnum(l.flaeche);if(v>0)return v;
+    var ln=pnum(l.laenge),br=pnum(l.breite);if(ln>0&&br>0)return ln*br/10;
     var pc=pnum(l.anteil);
     if(pc>0){var a1=modelArea(p.projekt,p.bauteil);if(a1!==null)return 2*a1*pc/100;}
     if(/ü\.?\s?a\b|überall|komplett|gesamt/i.test(l.bereich||"")){var a=modelArea(p.projekt,p.bauteil);if(a!==null)return 2*a;}
@@ -500,10 +501,15 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       function add(v,txt){b.tot+=v;b.det[dn]=(b.det[dn]||0)+v;b.posten.push({d:dn,t:txt,v:v});}
       function fehlt(txt){b.offen++;b.liste.push(dn+", "+txt);}
       (p.lagen||[]).forEach(function(l){
-        var pr=preisOf([[l.faser,l.gramm,l.gewebe].join(" "),[l.faser,l.gramm].join(" ")]);
-        var nm=[l.faser,l.gramm].join(" ").trim()||"Lage";
+        var pr=preisOf([[l.faser,l.gramm,l.gewebe].join(" "),[l.faser,l.gewebe,l.breite?l.breite+" mm":""].join(" "),[l.faser,l.gewebe].join(" "),[l.faser,l.gramm].join(" ")]);
+        var nm=[l.faser,l.gewebe,l.gramm,l.breite?l.breite+" mm":""].join(" ").replace(/\s+/g," ").trim()||"Lage";
         if(!pr){fehlt("Lage "+l.nr+" ("+nm+"): Preis fehlt");miss[nm]=1;return;}
         var c=Number(pr.preis)||0,g=pnum(l.gewicht);
+        if(pr.einheit==="m"){
+          var lm=pnum(l.laenge);
+          if(!(lm>0)){fehlt("Lage "+l.nr+" ("+nm+"): Länge fehlt");return;}
+          add(lm*c,"Lage "+l.nr+": "+nm+", "+num.format(lm)+" m");return;
+        }
         if(pr.einheit==="m²"){
           var ar=lageFlaeche(p,l);
           if(ar!==null){add(ar/100*c,"Lage "+l.nr+": "+nm+", "+num.format(ar)+" dm²");return;}
@@ -530,6 +536,7 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
   function renderMat(){
     var dl=$("dlMat");if(!dl)return;dl.textContent="";
     var names=[];PE.faser.forEach(function(f){PE.gramm.forEach(function(g){names.push(f+" "+g);});});
+    PE.faser.forEach(function(f){["Schlauch","UD Band","Aramid Band"].forEach(function(g){names.push(f+" "+g);});});
     PE.harz.concat(PE.haerter).forEach(function(n){names.push(n);});
     uniq(names).forEach(function(n){var o=document.createElement("option");o.value=n;dl.appendChild(o);});
     var box=$("mList");box.textContent="";
@@ -847,12 +854,12 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
     });
     normAll();
     var pr=[["Datum","Projekt","Baunummer","Ausführung","Bauteil","Bearbeiter","Soll Gewicht g","Ist Gewicht g","Aufwand h","Auffälligkeiten"]],
-        lg=[["Datum","Projekt","Bauteil","Lage","Gewebetyp","Hersteller / Lieferant","Fasermaterial","Grammatur","Gewicht g","Ausrichtung","Bereich","Bemerkung"]],
+        lg=[["Datum","Projekt","Bauteil","Lage","Gewebetyp","Hersteller / Lieferant","Fasermaterial","Grammatur","Gewicht g","Ausrichtung","Bereich","Länge m","Breite mm","Bemerkung"]],
         hz=[["Datum","Projekt","Bauteil","Ansatz","Harz","Härter","Harz g","Härter g","Mischverhältnis","Raumtemperatur °C","Start","Topfzeit min","Beendet um"]],
         jn=[["Datum","Uhrzeit","Projekt","Bauteil","Notiz"]];
     DATA.protokolle.slice().sort(function(a,b){return (a.datum||"")<(b.datum||"")?-1:1;}).forEach(function(q){
       pr.push([q.datum||"",q.projekt||"",q.baunr||"",q.variante||"",q.bauteil||"",q.bearbeiter||"",nz(q.gewSoll),nz(q.gewIst),nz(q.aufwand),q.auff||""]);
-      q.lagen.forEach(function(l){lg.push([q.datum||"",q.projekt||"",q.bauteil||"",l.nr,l.gewebe||"",l.hersteller||"",l.faser||"",l.gramm||"",nz(l.gewicht),l.ausr||"",l.bereich||"",l.bemerkung||""]);});
+      q.lagen.forEach(function(l){lg.push([q.datum||"",q.projekt||"",q.bauteil||"",l.nr,l.gewebe||"",l.hersteller||"",l.faser||"",l.gramm||"",nz(l.gewicht),l.ausr||"",l.bereich||"",nz(l.laenge),nz(l.breite),l.bemerkung||""]);});
       q.ansaetze.forEach(function(a,i){hz.push([q.datum||"",q.projekt||"",q.bauteil||"",i+1,a.harz||"",a.haerter||"",nz(a.harzG),nz(a.haerterG),a.verh||"",nz(a.temp),fmtTime(a.start),a.min||"",a.ende?fmtTime(a.ende):""]);});
       q.journal.slice().sort(function(a,b){return a.t-b.t;}).forEach(function(n){jn.push([fmtDay(n.t),fmtTime(n.t),q.projekt||"",q.bauteil||"",n.text]);});
     });
@@ -900,15 +907,15 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
 
   /* Bauprotokoll mit Sprachnotiz (Einzelnotiz per Tipp) */
   var PE={
-    gewebe:["Leinen","Köper","Spread Tow","Gelege","Biaxiales Gelege","Roving","Schlauch","Band"],
+    gewebe:["Leinen","Köper","Spread Tow","Gelege","Biaxiales Gelege","Roving","Schlauch","Band","UD Band","Aramid Band"],
     hersteller:["HM","R&G","HP Textiles","Sonstige"],
-    faser:["GFK","CFK","AFK"],
+    faser:["GFK","CFK","AFK","Kohle-Kevlar"],
     gramm:["49 g","80 g","100 g","160 g","200 g"],
     ausr:["0° unidirektional","45° diagonal","0°/90°"],
     harz:["Harz L","HP-E28L","HP-E55L","BPR-135 G3","Epoxydharz HT 2"],
     haerter:["S","L","CL","GL1","GL2","HT1","HT2","HP-Härter","BPH-137GF"],
     variante:["Full DS","DS light"],
-    bauteil:["Außenflügel","Innenflügel","Leitwerk"]
+    bauteil:["Außenflügel","Innenflügel","Leitwerk","Steg Außenflügel","Steg Innenflügel"]
   };
   /* Topfzeit in Minuten und Härteranteil je 100 Teile Harz, nach Herstellerangaben */
   var HARZ_INFO={"Harz L|S":[15,40],"Harz L|L":[40,40],"Harz L|CL":[60,30],"Harz L|GL1":[30,30],"Harz L|GL2":[210,30],
@@ -1108,10 +1115,10 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
         var it=H("div",{class:"item"});
         it.appendChild(H("div",{class:"l"},[
           H("div",{class:"t",text:"Lage "+l.nr+": "+[l.gewebe,l.faser,l.gramm].filter(Boolean).join(" ")}),
-          H("div",{class:"s",text:[l.hersteller,l.ausr,l.gewicht?l.gewicht+" g":"",l.bereich,l.anteil?l.anteil+" %":"",l.flaeche?l.flaeche+" dm²":"",l.bemerkung].filter(Boolean).join(" · ")})
+          H("div",{class:"s",text:[l.hersteller,l.ausr,l.laenge?l.laenge+" m":"",l.breite?l.breite+" mm":"",l.gewicht?l.gewicht+" g":"",l.bereich,l.anteil?l.anteil+" %":"",l.flaeche?l.flaeche+" dm²":"",l.bemerkung].filter(Boolean).join(" · ")})
         ]));
         var bel=H("button",{type:"button",class:"link",text:"Bearbeiten",onclick:function(){
-          ["gewebe","hersteller","faser","gramm","ausr","gewicht","bereich","flaeche","anteil","bemerkung"].forEach(function(k){draftLage[k]=l[k]||"";});
+          ["gewebe","hersteller","faser","gramm","ausr","gewicht","bereich","flaeche","anteil","bemerkung","laenge","breite"].forEach(function(k){draftLage[k]=l[k]||"";});
           editLage={pid:p.id,lid:l.id};setStatus("Lage "+l.nr+" wird bearbeitet, unten ändern und speichern.");keepScroll(renderProtoView);
           setTimeout(function(){var e=document.getElementById("lageForm");if(e)e.scrollIntoView();},50);
         }});
@@ -1129,12 +1136,12 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       var d=draftLage;
       if(!d.gewebe&&!d.faser&&!d.gewicht){setStatus("Bitte Gewebetyp, Faser oder Gewicht angeben.");return;}
       if(editing){
-        ["gewebe","hersteller","faser","gramm","ausr","gewicht","bereich","flaeche","anteil","bemerkung"].forEach(function(k){editing[k]=d[k]||"";});
-        d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";editLage=null;touchP(p);flush();setStatus("Lage "+editing.nr+" geändert.");keepScroll(renderProtoView);return;
+        ["gewebe","hersteller","faser","gramm","ausr","gewicht","bereich","flaeche","anteil","bemerkung","laenge","breite"].forEach(function(k){editing[k]=d[k]||"";});
+        d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";d.laenge="";editLage=null;touchP(p);flush();setStatus("Lage "+editing.nr+" geändert.");keepScroll(renderProtoView);return;
       }
       p.lagen.push({id:newId(),nr:p.lagen.length+1,gewebe:d.gewebe||"",hersteller:d.hersteller||"",faser:d.faser||"",gramm:d.gramm||"",
-        gewicht:d.gewicht||"",ausr:d.ausr||"",bereich:d.bereich||"",flaeche:d.flaeche||"",anteil:d.anteil||"",bemerkung:d.bemerkung||"",zeit:Date.now()});
-      d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";touchP(p);flush();setStatus("Lage "+p.lagen.length+" gespeichert.");keepScroll(renderProtoView);
+        gewicht:d.gewicht||"",ausr:d.ausr||"",bereich:d.bereich||"",flaeche:d.flaeche||"",anteil:d.anteil||"",laenge:d.laenge||"",breite:d.breite||"",bemerkung:d.bemerkung||"",zeit:Date.now()});
+      d.gewicht="";d.bemerkung="";d.flaeche="";d.anteil="";d.laenge="";touchP(p);flush();setStatus("Lage "+p.lagen.length+" gespeichert.");keepScroll(renderProtoView);
     }});
     root.appendChild(H("div",{class:"panel",style:"margin-top:14px"},[
       H("h2",{text:"1. Laminat"}),ll,
@@ -1144,13 +1151,15 @@ nav.tabs button[aria-current="page"]{background:var(--accent);color:var(--accent
       fSelect("Fasermaterial",PE.faser,draftLage,"faser"),
       fSelect("Grammatur",PE.gramm,draftLage,"gramm"),
       fSelect("Ausrichtung",PE.ausr,draftLage,"ausr"),
+      fText("Länge (m), für Schlauch, Band und Stege",draftLage,"laenge",{type:"number",ph:"z. B. 1,2"}),
+      fText("Breite oder Durchmesser (mm)",draftLage,"breite",{type:"number",ph:"z. B. 20"}),
       fText("Gewicht (g)",draftLage,"gewicht",{type:"number",ph:"z. B. 12"}),
       fText("Bereich",draftLage,"bereich",{ph:"ü.a. oder z. B. bis Scharnierlinie"}),
       fText("Anteil der Bauteilfläche (%), z. B. 60",draftLage,"anteil",{type:"number",ph:"leer = ü.a. ganz"}),
       fText("oder feste Fläche der Lage (dm²)",draftLage,"flaeche",{type:"number",ph:"optional"}),
       fText("Bemerkung",draftLage,"bemerkung",{ph:"optional"}),
       addLage,
-      editing?H("button",{type:"button",class:"ghost",style:"margin-top:8px",text:"Bearbeiten abbrechen",onclick:function(){editLage=null;draftLage.gewicht="";draftLage.bemerkung="";draftLage.flaeche="";draftLage.anteil="";keepScroll(renderProtoView);}}):H("span")
+      editing?H("button",{type:"button",class:"ghost",style:"margin-top:8px",text:"Bearbeiten abbrechen",onclick:function(){editLage=null;draftLage.gewicht="";draftLage.bemerkung="";draftLage.flaeche="";draftLage.anteil="";draftLage.laenge="";keepScroll(renderProtoView);}}):H("span")
     ]));
     drawL();
 
